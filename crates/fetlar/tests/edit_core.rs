@@ -149,3 +149,53 @@ fn signed_file_is_refused_without_force() {
         assert!(!e.to_string().contains("digitally signed"), "{e}");
     }
 }
+
+#[test]
+fn characters_xml_cannot_hold_are_refused() {
+    let d = docx("<w:p><w:r><w:t>Pay in 30 days</w:t></w:r></w:p>");
+    let replace = |with: &str| Edit::Replace {
+        find: "30".into(),
+        with: with.into(),
+        expect: None,
+        slide: None,
+        notes: false,
+    };
+    // Not control characters, but not XML 1.0 characters either.
+    for bad in ["x\u{FFFF}", "\u{FFFE}y"] {
+        let e = edit(&d, None, &[replace(bad)], &EditOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("cannot hold"), "{e}");
+        for other in [
+            Edit::InsertParagraphAfter {
+                find: "30".into(),
+                text: bad.into(),
+            },
+            Edit::Comment {
+                find: "30".into(),
+                text: bad.into(),
+            },
+        ] {
+            assert!(edit(&d, None, &[other], &EditOptions::default()).is_err());
+        }
+    }
+    // The author goes into every tracked change: a control character there made a file that does not open.
+    for author in ["A\u{1}", "A\u{FFFF}", "A\tB"] {
+        let o = EditOptions {
+            author: author.into(),
+            ..EditOptions::default()
+        };
+        let e = edit(&d, None, &[replace("45")], &o)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("author"), "{e}");
+    }
+    // Characters above U+FFFF are fine.
+    let o = EditOptions {
+        author: "Sara \u{1F600}".into(),
+        ..EditOptions::default()
+    };
+    let (out, _) = edit(&d, None, &[replace("4\u{1F600}5")], &o).unwrap();
+    let xml = part(&out, "word/document.xml");
+    assert!(roxmltree::Document::parse(&xml).is_ok());
+}

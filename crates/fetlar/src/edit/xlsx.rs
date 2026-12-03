@@ -109,6 +109,11 @@ fn check_cell_text(s: &str, n: usize) -> Result<()> {
             "Edit {n}: the cell text has a control character (only tab and line feed are allowed)"
         )));
     }
+    if let Some(c) = super::xmlx::bad_xml_char(s) {
+        return Err(invalid(format!(
+            "Edit {n}: the cell text has the character {c}, which Excel files cannot hold"
+        )));
+    }
     if s.chars().count() > 32_767 {
         return Err(invalid(format!(
             "Edit {n}: Excel holds at most 32,767 characters in a cell"

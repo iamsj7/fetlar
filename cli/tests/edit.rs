@@ -470,3 +470,24 @@ fn cli_deep_nesting_is_refused_and_the_file_is_left_alone() {
         assert_eq!(names(&d), ["in.docx"]);
     }
 }
+
+#[test]
+fn cli_author_with_a_control_character_is_refused() {
+    let (d, _) = setup("author");
+    let o = fetlar(
+        &d,
+        &[
+            "in.docx",
+            "--replace",
+            "30 days",
+            "45 days",
+            "--author",
+            "A\u{1}",
+            "-o",
+            "out.docx",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(65), "{}", err(&o));
+    assert!(err(&o).contains("author"), "{}", err(&o));
+    assert_eq!(names(&d), ["in.docx"]);
+}

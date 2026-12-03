@@ -349,6 +349,10 @@ pub fn edit(
             edits.len()
         )));
     }
+    xmlx::check_attr_text(&opts.author, "The author")?;
+    if let Some(d) = &opts.date {
+        xmlx::check_attr_text(d, "The date")?;
+    }
     let pkg = Package::open(bytes.to_vec(), opts.limits, opts.deadline)?;
     let kind = detect(&pkg)?;
     for (i, e) in edits.iter().enumerate() {

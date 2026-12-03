@@ -338,3 +338,26 @@ fn real_fixtures_stay_well_formed() {
     }
     assert!(n >= 2, "{n}");
 }
+
+#[test]
+fn cell_text_xml_cannot_hold_is_refused() {
+    let wb = workbook();
+    for bad in ["a\u{FFFE}", "\u{FFFF}"] {
+        let e = edit(
+            &wb,
+            None,
+            &[set("B2", CellValue::Text(bad.into()))],
+            &EditOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("cannot hold"), "{e}");
+        assert!(edit(
+            &wb,
+            None,
+            &[set("B2", CellValue::Formula(format!("\"{bad}\"")))],
+            &EditOptions::default(),
+        )
+        .is_err());
+    }
+}

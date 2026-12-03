@@ -33,11 +33,42 @@ pub(crate) fn esc_attr(s: &str) -> String {
     o
 }
 
-/// Text that goes into a document: no control characters other than tab (XML 1.0 cannot hold them).
+/// A character XML 1.0 can hold: tab, line feed, carriage return, U+0020-U+D7FF, U+E000-U+FFFD and
+/// U+10000 up. A Rust `char` is never a lone surrogate, so only U+FFFE, U+FFFF and the C0 controls are out.
+pub(crate) fn xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..)
+}
+
+/// The first character of `s` that XML cannot hold, as `U+FFFF`.
+pub(crate) fn bad_xml_char(s: &str) -> Option<String> {
+    s.chars()
+        .find(|c| !xml_char(*c))
+        .map(|c| format!("U+{:04X}", u32::from(c)))
+}
+
+/// Text that goes into a document: no control characters other than tab, and only characters XML 1.0
+/// can hold (a file with anything else does not open).
 pub(crate) fn check_text(s: &str, what: &str) -> Result<()> {
     if s.chars().any(|c| c.is_control() && c != '\t') {
         return Err(invalid(format!(
             "{what} has a line break or control character; each edit is one paragraph of plain text"
+        )));
+    }
+    if let Some(c) = bad_xml_char(s) {
+        return Err(invalid(format!(
+            "{what} has the character {c}, which Office files cannot hold"
+        )));
+    }
+    Ok(())
+}
+
+/// A name written into an attribute (the author of tracked changes and comments, their date): no control
+/// characters at all, and only characters XML 1.0 can hold.
+pub(crate) fn check_attr_text(s: &str, what: &str) -> Result<()> {
+    if let Some(c) = s.chars().find(|c| c.is_control() || !xml_char(*c)) {
+        return Err(invalid(format!(
+            "{what} has the character U+{:04X}, which cannot be written into the file",
+            u32::from(c)
         )));
     }
     Ok(())
