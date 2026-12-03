@@ -66,6 +66,9 @@ pub(crate) struct Built {
 }
 
 const MAX_GRID: usize = 64;
+/// A page with more shapes plus lines than this is not read as a diagram (its text comes out as before): the
+/// passes below are near-linear, but a bound keeps a hostile file's cost fixed.
+pub(crate) const MAX_ITEMS: usize = 20_000;
 /// Pairs of (label candidates x edges) searched at most, to keep the label search bounded.
 const MAX_LABEL_PAIRS: usize = 4_000_000;
 
@@ -236,7 +239,11 @@ pub(crate) fn build(
     mode: DiagramMode,
     rtl_page: bool,
 ) -> Vec<Built> {
-    if mode == DiagramMode::Off || lines.is_empty() || shapes.len() < 2 {
+    if mode == DiagramMode::Off
+        || lines.is_empty()
+        || shapes.len() < 2
+        || shapes.len().saturating_add(lines.len()) > MAX_ITEMS
+    {
         return Vec::new();
     }
     let page = if page.w > 0.0 && page.h > 0.0 && page.w.is_finite() && page.h.is_finite() {
@@ -314,6 +321,12 @@ pub(crate) fn build(
             .count();
         if inside >= 2 {
             lane_shape[i] = true;
+        }
+    }
+    let mut lane_grid = Grid::new(&page, 2.0 * near);
+    for (i, s) in shapes.iter().enumerate() {
+        if lane_shape[i] {
+            lane_grid.insert(i as u32, &s.bbox);
         }
     }
     let node: Vec<bool> = (0..shapes.len())
@@ -445,6 +458,13 @@ pub(crate) fn build(
     }
     comp_list.sort_by_key(|c| (shapes[c[0]].order, c[0]));
 
+    // Edges by component, in one pass.
+    let mut comp_edges: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (ei, e) in edges.iter().enumerate() {
+        let root = find(&mut parent, e.from);
+        comp_edges.entry(root).or_default().push(ei);
+    }
+
     let mut out = Vec::new();
     for (ci, members) in comp_list.iter().enumerate() {
         let local: HashMap<usize, u32> = members
@@ -452,10 +472,11 @@ pub(crate) fn build(
             .enumerate()
             .map(|(k, &i)| (i, k as u32 + 1))
             .collect();
-        let ces: Vec<&Edge> = edges
-            .iter()
-            .filter(|e| local.contains_key(&e.from))
-            .collect();
+        let root = find(&mut parent, members[0]);
+        let ces: Vec<&Edge> = comp_edges
+            .get(&root)
+            .map(|v| v.iter().map(|&ei| &edges[ei]).collect())
+            .unwrap_or_default();
         let mut indeg = vec![0usize; members.len()];
         let mut outdeg = vec![0usize; members.len()];
         for e in &ces {
@@ -469,8 +490,11 @@ pub(crate) fn build(
         let mut node_lane_shape: Vec<Option<usize>> = vec![None; members.len()];
         for (k, &i) in members.iter().enumerate() {
             let c = (shapes[i].bbox.cx(), shapes[i].bbox.cy());
-            let best = (0..shapes.len())
-                .filter(|&j| lane_shape[j] && dist_point_rect(c, &shapes[j].bbox) == 0.0)
+            let best = lane_grid
+                .query(&point_rect(c), 0.0)
+                .into_iter()
+                .map(|j| j as usize)
+                .filter(|&j| dist_point_rect(c, &shapes[j].bbox) == 0.0)
                 .min_by(|&a, &b| {
                     area(&shapes[a].bbox)
                         .total_cmp(&area(&shapes[b].bbox))
@@ -1000,5 +1024,94 @@ mod tests {
         assert!(ms < 50.0, "{ms} ms");
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].diagram.nodes.len(), 1000);
+    }
+
+    /// Many separate components (one edge each) and lanes holding several nodes.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "timing is measured in release")]
+    fn resolve_scales_with_many_components_and_lanes() {
+        let mut shapes = Vec::new();
+        let mut lines = Vec::new();
+        let (cols, rows) = (40usize, 25usize);
+        let (dx, dy) = (W / cols as f64, H / rows as f64);
+        // Each cell pair (2 columns) is its own component; every 5th row has a lane across a 2-cell pair.
+        for r in 0..rows {
+            for c in 0..cols {
+                let n = r * cols + c;
+                shapes.push(sh(
+                    &format!("s{n}"),
+                    &format!("Box {n}"),
+                    c as f64 * dx + dx * 0.1,
+                    r as f64 * dy + dy * 0.2,
+                    dx * 0.3,
+                    dy * 0.6,
+                    Some("rect"),
+                    n,
+                ));
+                if c % 2 == 0 {
+                    let y = r as f64 * dy + dy * 0.5;
+                    let x0 = c as f64 * dx + dx * 0.4;
+                    lines.push(ln(
+                        &format!("h{n}"),
+                        (x0, y),
+                        (x0 + dx * 0.7, y),
+                        None,
+                        None,
+                    ));
+                }
+            }
+            if r % 5 == 0 {
+                for c in (0..cols).step_by(2) {
+                    shapes.push(sh(
+                        &format!("lane{r}_{c}"),
+                        "Lane",
+                        c as f64 * dx,
+                        r as f64 * dy,
+                        dx * 2.0,
+                        dy,
+                        Some("rect"),
+                        10_000 + r * cols + c,
+                    ));
+                }
+            }
+        }
+        let t = std::time::Instant::now();
+        let out = build(&shapes, &lines, page(), DiagramMode::All, false);
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        assert!(ms < 80.0, "{ms} ms");
+        assert_eq!(out.len(), 500);
+        assert!(out.iter().any(|b| !b.diagram.lanes.is_empty()));
+    }
+
+    #[test]
+    fn page_over_the_cap_is_not_read() {
+        let mut shapes = Vec::new();
+        let mut lines = Vec::new();
+        for i in 0..(MAX_ITEMS / 2 + 1) {
+            shapes.push(sh(
+                &format!("s{i}"),
+                "T",
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                Some("rect"),
+                i,
+            ));
+            lines.push(ln(&format!("l{i}"), (0.0, 0.0), (1.0, 1.0), None, None));
+        }
+        assert!(build(&shapes, &lines, page(), DiagramMode::All, false).is_empty());
+        let shapes = vec![
+            sh("a", "A", 0.0, 0.0, 1.0e6, 1.0e6, Some("rect"), 0),
+            sh("b", "B", 3.0e6, 0.0, 1.0e6, 1.0e6, Some("rect"), 1),
+        ];
+        let lines = vec![ln(
+            "l",
+            (1.0e6, 0.5e6),
+            (3.0e6, 0.5e6),
+            Some("a"),
+            Some("b"),
+        )];
+        assert!(!build(&shapes, &lines, page(), DiagramMode::All, false).is_empty());
     }
 }
