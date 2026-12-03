@@ -130,6 +130,11 @@ struct Cli {
     #[arg(long)]
     marks: bool,
 
+    /// Excel: show each cell's formula after its value, `3 ⟨=SUM(A1:B1)⟩`; JSON gets a "formulas" list on each
+    /// table (shared formulas expanded, array formulas in braces). Old .xls formulas are not read
+    #[arg(long)]
+    formulas: bool,
+
     /// Excel: read at most this many non-empty cells (the rest is cut off, with a note saying so)
     #[arg(long, value_name = "N", default_value_t = 2_000_000)]
     max_cells: u64,
@@ -306,6 +311,7 @@ pub(crate) struct Job {
     slide_numbers: bool,
     hidden: bool,
     marks: bool,
+    formulas: bool,
     max_cells: u64,
     timeout: Option<u64>,
     render: RenderOptions,
@@ -321,6 +327,7 @@ impl Job {
             slide_numbers: cli.slide_numbers,
             hidden: cli.hidden,
             marks: cli.marks,
+            formulas: cli.formulas,
             max_cells: cli.max_cells,
             timeout: cli.timeout,
             render: RenderOptions {
@@ -334,6 +341,7 @@ impl Job {
                     Tables::Pipe => MdTables::Pipe,
                     Tables::Html => MdTables::Html,
                 },
+                formulas: cli.formulas,
             },
         }
     }
@@ -369,6 +377,7 @@ impl Job {
             slide_numbers: self.slide_numbers,
             hidden: self.hidden,
             marks: self.marks,
+            formulas: self.formulas,
             ..base_options()
         };
         opts.limits.max_cells = self.max_cells;

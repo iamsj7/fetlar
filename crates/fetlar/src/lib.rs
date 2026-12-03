@@ -103,6 +103,9 @@ pub struct Options {
     /// conditional formatting results, data validation lists, hyperlink targets, picture alternative text and
     /// equations as linear text. Off by default: the output is then exactly what it was before this option.
     pub marks: bool,
+    /// Excel: keep each formula (as the formula bar shows it) next to its cached value, in
+    /// [`Block::formulas`](model::Block). Off by default: the output is then exactly what it was before.
+    pub formulas: bool,
 }
 
 impl Default for Options {
@@ -117,6 +120,7 @@ impl Default for Options {
             deadline: None,
             parallel: true,
             marks: false,
+            formulas: false,
         }
     }
 }
@@ -126,6 +130,8 @@ impl Default for Options {
 pub struct RenderOptions {
     pub normalize: Normalize,
     pub md_tables: MdTables,
+    /// Show each Excel formula after the cell's value (`3 ⟨=SUM(A1:B1)⟩`); needs `Options::formulas`.
+    pub formulas: bool,
 }
 
 /// Read an Office, CSV/TSV or HTML file from disk. The extension helps to tell text formats apart.
@@ -200,6 +206,7 @@ fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
         (S, "workbook") => {
             let (pages, w) = xlsx::Xlsx::new(&pkg, &main, opts.parallel, opts.hidden)?
                 .with_marks(opts.marks)
+                .with_formulas(opts.formulas)
                 .pages(&doc)?;
             warnings = w;
             (DocKind::Xlsx, pages)
@@ -226,7 +233,13 @@ impl Document {
             if i > 0 {
                 out.push_str("\n\n---\n\n");
             }
-            render::markdown_into(&mut out, &p.blocks, o.normalize, o.md_tables, None);
+            render::markdown_into(
+                &mut out,
+                &render::with_formulas(&p.blocks, o.formulas),
+                o.normalize,
+                o.md_tables,
+                None,
+            );
         }
         out
     }
@@ -238,7 +251,12 @@ impl Document {
             if i > 0 {
                 out.push('\x0c');
             }
-            render::text_into(&mut out, &p.blocks, o.normalize, None);
+            render::text_into(
+                &mut out,
+                &render::with_formulas(&p.blocks, o.formulas),
+                o.normalize,
+                None,
+            );
         }
         out
     }

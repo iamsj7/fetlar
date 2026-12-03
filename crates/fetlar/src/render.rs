@@ -409,6 +409,32 @@ pub(crate) fn markdown_into(
     }
 }
 
+/// The blocks with each cell's formula after its value (`3 ⟨=SUM(A1:B1)⟩`), when `on` and a block has any.
+pub(crate) fn with_formulas(blocks: &[Block], on: bool) -> std::borrow::Cow<'_, [Block]> {
+    if !on || !blocks.iter().any(|b| !b.formulas.is_empty()) {
+        return std::borrow::Cow::Borrowed(blocks);
+    }
+    std::borrow::Cow::Owned(
+        blocks
+            .iter()
+            .map(|b| {
+                let mut b = b.clone();
+                if let Some(rows) = b.rows.as_mut() {
+                    for f in &b.formulas {
+                        if let Some(c) = rows.get_mut(f.row).and_then(|r| r.get_mut(f.col)) {
+                            if !c.is_empty() {
+                                c.push(' ');
+                            }
+                            c.push_str(&format!("⟨{}⟩", one_line(&f.formula)));
+                        }
+                    }
+                }
+                b
+            })
+            .collect(),
+    )
+}
+
 /// Plain text for a page's blocks (tables: one line per row, cells separated by tabs).
 pub fn text(
     blocks: &[Block],

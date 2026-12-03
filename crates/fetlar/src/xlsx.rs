@@ -30,6 +30,7 @@ mod grid;
 mod marks;
 #[cfg(test)]
 pub(crate) use grid::Formula;
+use grid::{to_a1, to_relative};
 pub(crate) use grid::{CellOut, GridCell, SheetGrid, SheetState};
 
 pub struct Xlsx<'p> {
@@ -47,6 +48,8 @@ pub struct Xlsx<'p> {
     hidden: bool,
     /// Read formatting and annotations (`--marks`).
     marks: bool,
+    /// Keep each cell's formula (`Options::formulas`).
+    formulas: bool,
     looks: marks::Styles,
     people: HashMap<String, String>,
 }
@@ -148,7 +151,21 @@ type CloseExtras<'a, 'b> = (
     &'a mut Option<&'b mut dyn FnMut(CellOut)>,
     &'a mut bool,
     &'a mut Option<MarkSink>,
+    &'a mut Vec<RawFormula>,
 );
+
+/// A cell's formula as written, before shared formulas are expanded (row and column 0-based).
+struct RawFormula {
+    row: i64,
+    col: i64,
+    text: String,
+    /// Shared-formula id.
+    si: Option<String>,
+    /// `t="array"`.
+    array: bool,
+    /// The cell has `cm` set: a dynamic array formula, shown without braces.
+    dynamic: bool,
+}
 
 /// What a sheet read with `Options::marks` collects besides its rows.
 struct MarkSink {
@@ -239,6 +256,71 @@ fn sink_text(msink: &mut Option<MarkSink>, kind: El, s: &str) {
         }
         _ => {}
     }
+}
+
+/// The formulas as the formula bar shows them, by cell: shared formulas expanded to each cell (references
+/// shifted), array formulas in braces (dynamic arrays bare), `_xlfn.` and `_xlws.` prefixes removed.
+fn expand_formulas(raw: &[RawFormula]) -> Vec<((i64, i64), String)> {
+    let mut shared: HashMap<&str, String> = HashMap::new();
+    let mut out = Vec::with_capacity(raw.len());
+    for f in raw {
+        let (Ok(r), Ok(c)) = (u32::try_from(f.row + 1), u32::try_from(f.col + 1)) else {
+            continue;
+        };
+        let text = if f.text.is_empty() {
+            // A cell that shares the master's formula.
+            let Some(rel) = f.si.as_deref().and_then(|si| shared.get(si)) else {
+                continue;
+            };
+            to_a1(rel, r, c)
+        } else {
+            if let Some(si) = f.si.as_deref() {
+                shared.insert(si, to_relative(&f.text, r, c));
+            }
+            f.text.clone()
+        };
+        let text = strip_prefixes(text.trim_start_matches('='));
+        let text = if f.array && !f.dynamic {
+            format!("{{={text}}}")
+        } else {
+            format!("={text}")
+        };
+        out.push(((f.row, f.col), text));
+    }
+    out
+}
+
+/// The formula without the `_xlfn.` and `_xlws.` prefixes Excel stores new functions with (not inside text in
+/// quotes, nor inside a longer name).
+fn strip_prefixes(f: &str) -> String {
+    if !f.contains("_xl") {
+        return f.to_string();
+    }
+    let mut out = String::with_capacity(f.len());
+    let mut rest = f;
+    let mut quote: Option<char> = None;
+    let mut prev: Option<char> = None;
+    while let Some(ch) = rest.chars().next() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if !prev.is_some_and(|p| p.is_alphanumeric() || matches!(p, '_' | '.')) {
+            if let Some(tail) = rest
+                .strip_prefix("_xlfn.")
+                .or_else(|| rest.strip_prefix("_xlws."))
+            {
+                rest = tail;
+                continue;
+            }
+        }
+        out.push(ch);
+        prev = Some(ch);
+        rest = rest.get(ch.len_utf8()..).unwrap_or_default();
+    }
+    out
 }
 
 /// "BC12" -> column 54 (0-based); -1 when not a cell reference.
@@ -332,6 +414,9 @@ struct Cell {
     has_f: bool,
     f: String,
     f_si: Option<String>,
+    f_array: bool,
+    /// The cell's `cm` attribute is set (dynamic array).
+    cm: bool,
     f_done: bool,
 }
 
@@ -349,6 +434,8 @@ impl Cell {
         self.has_f = false;
         self.f.clear();
         self.f_si = None;
+        self.f_array = false;
+        self.cm = false;
         self.f_done = false;
     }
 }
@@ -365,6 +452,7 @@ impl<'p> Xlsx<'p> {
             parallel,
             hidden,
             marks: false,
+            formulas: false,
             looks: marks::Styles::default(),
             people: HashMap::new(),
         })
@@ -373,6 +461,12 @@ impl<'p> Xlsx<'p> {
     /// Read formatting and annotations too (`Options::marks`).
     pub fn with_marks(mut self, marks: bool) -> Xlsx<'p> {
         self.marks = marks;
+        self
+    }
+
+    /// Keep the formulas of the cells too (`Options::formulas`).
+    pub fn with_formulas(mut self, formulas: bool) -> Xlsx<'p> {
+        self.formulas = formulas;
         self
     }
 
@@ -508,6 +602,7 @@ impl<'p> Xlsx<'p> {
         cell.reset();
         let mut merges: Vec<(i64, i64, i64, i64)> = Vec::new();
         let mut cut = false;
+        let mut raw_formulas: Vec<RawFormula> = Vec::new();
         let s_ns = S;
         let mut msink: Option<MarkSink> = (self.marks && sink.is_none()).then(|| MarkSink {
             cells: FxHashMap::default(),
@@ -566,6 +661,7 @@ impl<'p> Xlsx<'p> {
                                                 _ => CellType::Number,
                                             }
                                         }
+                                        "cm" => cell.cm = true,
                                         "s" => {
                                             let v = attr_value(&a);
                                             cell.s = if !v.is_empty()
@@ -581,13 +677,17 @@ impl<'p> Xlsx<'p> {
                                 }
                                 El::Cell
                             }
-                            "f" if sink.is_some() && parent == Some(El::Cell) && !cell.f_done => {
+                            "f" if (sink.is_some() || self.formulas)
+                                && parent == Some(El::Cell)
+                                && !cell.f_done =>
+                            {
                                 cell.has_f = true;
                                 cell.f_si = if attr_of(e, "t").as_deref() == Some("shared") {
                                     attr_of(e, "si").map(|v| v.into_owned())
                                 } else {
                                     None
                                 };
+                                cell.f_array = attr_of(e, "t").as_deref() == Some("array");
                                 El::F
                             }
                             "v" if parent == Some(El::Cell) && !cell.v_done => {
@@ -707,7 +807,13 @@ impl<'p> Xlsx<'p> {
                             &mut cell,
                             &mut grid,
                             budget,
-                            (&hidden_cols, &mut sink, &mut cut, &mut msink),
+                            (
+                                &hidden_cols,
+                                &mut sink,
+                                &mut cut,
+                                &mut msink,
+                                &mut raw_formulas,
+                            ),
                         );
                     } else {
                         stack.push(kind);
@@ -721,7 +827,13 @@ impl<'p> Xlsx<'p> {
                             &mut cell,
                             &mut grid,
                             budget,
-                            (&hidden_cols, &mut sink, &mut cut, &mut msink),
+                            (
+                                &hidden_cols,
+                                &mut sink,
+                                &mut cut,
+                                &mut msink,
+                                &mut raw_formulas,
+                            ),
                         );
                     }
                 }
@@ -880,6 +992,17 @@ impl<'p> Xlsx<'p> {
             Some(ms) => self.sheet_extra(part, sheet_name, ms, (&rows_idx, &out_of, &used))?,
             None => SheetExtra::default(),
         };
+        let mut extra = extra;
+        if !raw_formulas.is_empty() {
+            for ((r, c), text) in expand_formulas(&raw_formulas) {
+                let (Ok(ri), Ok(ci)) = (rows_idx.binary_search(&r), used.binary_search(&c)) else {
+                    continue;
+                };
+                if let Some(&orow) = out_of.get(ri) {
+                    extra.cells.entry((orow, ci)).or_default().formula = Some(text);
+                }
+            }
+        }
         Ok((out, spans, rtl, cut, extra))
     }
 
@@ -992,7 +1115,7 @@ impl<'p> Xlsx<'p> {
         cell: &mut Cell,
         grid: &mut FxHashMap<i64, Vec<(i64, String)>>,
         budget: &mut Budget,
-        (hidden_cols, sink, cut, msink): CloseExtras<'_, '_>,
+        (hidden_cols, sink, cut, msink, formulas): CloseExtras<'_, '_>,
     ) {
         match kind {
             El::F => cell.f_done = true,
@@ -1026,6 +1149,16 @@ impl<'p> Xlsx<'p> {
                         formula,
                     });
                     return;
+                }
+                if self.formulas && cell.has_f && !hidden_cols.contains(&cc) {
+                    formulas.push(RawFormula {
+                        row: *r,
+                        col: cc,
+                        text: strip(&cell.f).to_string(),
+                        si: cell.f_si.take(),
+                        array: cell.f_array,
+                        dynamic: cell.cm,
+                    });
                 }
                 if !val.is_empty() {
                     if !budget.take() {

@@ -90,6 +90,17 @@ pub struct Block {
     pub alt: Option<String>,
     /// Comments, data validation and conditional formatting notes (only with `Options::marks`).
     pub extra: Option<Box<Extra>>,
+    /// Excel formulas of table cells as the formula bar shows them (only with `Options::formulas`).
+    pub formulas: Vec<CellFormula>,
+}
+
+/// The formula of a table cell. Rows and columns are 0-based, in the block's `rows`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CellFormula {
+    pub row: usize,
+    pub col: usize,
+    /// With the leading `=`; array formulas in braces.
+    pub formula: String,
 }
 
 /// Whether a stretch of text was inserted or deleted as a tracked change.
@@ -159,6 +170,20 @@ pub struct CellMark {
     pub rule: Option<String>,
     /// Marks on the cell's text (offsets into the cell's text).
     pub marks: Vec<TextMark>,
+    /// The cell's formula, on its way to `Block::formulas` (never part of `cell_marks`).
+    pub formula: Option<String>,
+}
+
+impl CellMark {
+    /// Whether the cell carries nothing but (maybe) a formula.
+    fn is_blank(&self) -> bool {
+        self.fill.is_none()
+            && self.color.is_none()
+            && self.link.is_none()
+            && self.comments.is_empty()
+            && self.rule.is_none()
+            && self.marks.is_empty()
+    }
 }
 
 /// A comment (Word) or note (Excel).
@@ -215,6 +240,7 @@ impl Block {
             cell_marks: Vec::new(),
             alt: None,
             extra: None,
+            formulas: Vec::new(),
         }
     }
 
@@ -397,6 +423,19 @@ pub fn table_full(
     b.header_rows = header_rows;
     b.rows = Some(rows);
     b.spans = spans;
+    // Formulas travel on the cell marks until here; they are a list of their own.
+    let mut cell_marks = cell_marks;
+    b.formulas = cell_marks
+        .iter_mut()
+        .filter_map(|c| {
+            c.formula.take().map(|formula| CellFormula {
+                row: c.row,
+                col: c.col,
+                formula,
+            })
+        })
+        .collect();
+    cell_marks.retain(|c| !c.is_blank());
     b.cell_marks = cell_marks;
     b.rtl = rtl;
     Some(b)
@@ -655,6 +694,9 @@ impl Serialize for Block {
         }
         if let Some(e) = &self.extra {
             e.serialize_into(&mut m)?;
+        }
+        if !self.formulas.is_empty() {
+            m.serialize_entry("formulas", &self.formulas)?;
         }
         m.end()
     }

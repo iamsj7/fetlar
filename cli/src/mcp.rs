@@ -35,7 +35,7 @@ const MAX_CHARS_CEILING: usize = 1_000_000;
 const INSTRUCTIONS: &str = "Fetlar reads and writes Word, Excel and CSV files, with Arabic and right-to-left text handled correctly.\n\n\
 READING (.docx .xlsx .xls .pptx and macro/template variants; also .csv .tsv .html, read into the same structure): exactly as their authors see them: headings, real list numbers, \
 tables with merged cells, numbers formatted as Excel shows them, footnotes, charts as data and speaker notes. Hidden text, \
-hidden sheets, rows, columns and slides are left out unless `hidden` is true; deleted tracked changes and comments are left out too, unless `marks` is true: then highlights, text and cell colours (a status shown by a fill), bold, comments and notes, tracked insertions and deletions, dropdown lists, link targets and picture alt text are shown. Use `marks` when the user asks about colours, highlights, status, comments or edits. \
+hidden sheets, rows, columns and slides are left out unless `hidden` is true; deleted tracked changes and comments are left out too, unless `marks` is true: then highlights, text and cell colours (a status shown by a fill), bold, comments and notes, tracked insertions and deletions, dropdown lists, link targets and picture alt text are shown. Use `marks` when the user asks about colours, highlights, status, comments or edits. Use `formulas` when the user asks how an Excel number is calculated. \
 For a large file, call describe_office_file first, then read_office_file with `pages` (sheets or slides) and follow `offset` \
 when the output says it was cut. Old Excel (.xls) is read; .doc and .ppt (not yet) and password-protected files are refused.\n\n\
 WRITING (.csv .tsv .xlsx .docx): call describe_write_format once for the kind you need, then write_office_file with `path` \
@@ -691,6 +691,10 @@ fn tools() -> Value {
                     "slide_numbers": { "type": "boolean", "default": false, "description": "Include PowerPoint slide numbers." },
                     "hidden": hidden,
                     "marks": marks,
+                    "formulas": {
+                        "type": "boolean", "default": false,
+                        "description": "Excel: show each cell's formula after its value, as the formula bar shows it (`3 ⟨=SUM(A1:B1)⟩`); json adds a formulas list to each table. Use it when the user asks how a number is calculated. Old .xls formulas are not read."
+                    },
                     "normalize": {
                         "type": "string", "enum": ["none", "llm", "search"], "default": "none",
                         "description": "llm removes Arabic diacritics, tatweel and invisible characters; search also folds letter variants and digits."
@@ -755,6 +759,7 @@ fn open(args: &Value, budget: &Budget) -> Result<(PathBuf, Document), String> {
         slide_numbers: flag("slide_numbers", false),
         hidden: flag("hidden", false),
         marks: flag("marks", false),
+        formulas: flag("formulas", false),
         deadline: Some(budget.deadline),
         ..crate::base_options()
     };
@@ -922,6 +927,10 @@ pub(crate) fn read(args: &Value, budget: &Budget) -> Result<String, String> {
     let ro = RenderOptions {
         normalize,
         md_tables: MdTables::Auto,
+        formulas: args
+            .get("formulas")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     };
     let text = match args
         .get("format")
