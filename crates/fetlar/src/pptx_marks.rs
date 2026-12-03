@@ -639,17 +639,26 @@ fn animation_steps(root: Node, tree: Node) -> Vec<AnimStep> {
         if shapes.contains_key(id) || n.ancestors().any(|a| a.tag_name().name() == "Fallback") {
             continue;
         }
+        // The text of a shape is read from its own `nvSpPr/cNvPr` only, so once per shape, and only
+        // its start: the nodes visited are charged to the shared budget.
         let words = n
             .parent()
-            .and_then(|p| p.parent())
+            .filter(|nv| is(*nv, P, "nvSpPr"))
+            .and_then(|nv| nv.parent())
             .filter(|sp| is(*sp, P, "sp"))
             .map(|sp| {
-                // Only the start of the text is wanted: stop reading once there is enough.
-                let mut t = String::new();
-                for piece in iter(sp, A, "t").take(MAX_SHOWN * 4) {
-                    t.push_str(text(piece));
-                    if t.chars().count() > MAX_SHOWN * 4 {
+                let want = MAX_SHOWN * 2;
+                let (mut t, mut have) = (String::new(), 0usize);
+                for d in sp.descendants() {
+                    if budget == 0 || have >= want {
                         break;
+                    }
+                    budget -= 1;
+                    if is(d, A, "t") {
+                        for ch in text(d).chars().take(want - have) {
+                            t.push(ch);
+                            have += 1;
+                        }
                     }
                 }
                 shown(&t, MAX_SHOWN)
@@ -704,8 +713,8 @@ fn animation_steps(root: Node, tree: Node) -> Vec<AnimStep> {
                 if slot.0.is_some() {
                     continue;
                 }
-                let paragraph = iter(n, P, "pRg")
-                    .next()
+                let paragraph = child(n, P, "txEl")
+                    .and_then(|t| child(t, P, "pRg"))
                     .and_then(|r| r.attribute("st"))
                     .and_then(|v| v.trim().parse::<usize>().ok())
                     .map(|v| v.saturating_add(1));

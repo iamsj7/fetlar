@@ -302,3 +302,22 @@ fn many_shapes_names_bounded() {
     let line = m.lines().find(|l| l.contains("Animation order")).unwrap();
     assert!(line.chars().count() < 200, "{line}");
 }
+
+#[test]
+fn text_scan_is_bounded_and_prg_must_be_a_direct_child() {
+    // 200 shapes with different ids and 1,500 tiny runs each: the text start is read from the first
+    // few runs of each shape and the shared budget caps the whole walk.
+    let runs = "<a:r><a:t> </a:t></a:r>".repeat(1_500);
+    let sp = |id: usize| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="S{id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p>{runs}</a:p></p:txBody></p:sp>"#
+        )
+    };
+    let body: String = (2..202).map(sp).collect();
+    // A pRg buried below the target (not txEl/pRg) is not a paragraph build.
+    let eff = r#"<p:par><p:cTn id="5" presetClass="entr" nodeType="clickEffect"><p:childTnLst><p:set><p:cBhvr><p:tgtEl><p:spTgt spid="2"><p:other><p:pRg st="7" end="7"/></p:other></p:spTgt></p:tgtEl></p:cBhvr></p:set></p:childTnLst></p:cTn></p:par>"#;
+    let start = std::time::Instant::now();
+    let m = md(&read_bytes(deck(&body, &timing(eff), &[], &[]), &marks()).unwrap());
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    assert!(!m.contains("paragraph 8"), "{}", &m[..m.len().min(300)]);
+}
