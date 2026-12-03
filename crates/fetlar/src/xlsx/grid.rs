@@ -527,8 +527,63 @@ fn parse_ref(chars: &[char], i: usize) -> Option<(CellRef, usize)> {
     ))
 }
 
-/// Rewrite the cell references of a formula with `sub`, leaving string literals and quoted sheet names alone.
-fn map_refs(f: &str, mut sub: impl FnMut(CellRef) -> String) -> String {
+/// One reference found in a formula: a cell, or one side of a whole-column (`A:B`) or whole-row (`1:3`) range.
+enum Ref {
+    Cell(CellRef),
+    /// A column of a whole-column range: absolute, column number.
+    Col(bool, u32),
+    /// A row of a whole-row range: absolute, row number.
+    Row(bool, u32),
+}
+
+/// One side of a whole-column or whole-row range at `i`: `$`, then letters (`column`) or digits, and where it ends.
+fn parse_axis(chars: &[char], i: usize, column: bool) -> Option<(Ref, usize)> {
+    let mut j = i;
+    let abs = chars.get(j) == Some(&'$');
+    if abs {
+        j += 1;
+    }
+    let s = j;
+    while chars.get(j).is_some_and(|c| {
+        if column {
+            c.is_ascii_alphabetic()
+        } else {
+            c.is_ascii_digit()
+        }
+    }) {
+        j += 1;
+    }
+    let run = chars.get(s..j)?;
+    if column {
+        (!run.is_empty() && run.len() <= 3)
+            .then(|| col_number(run))
+            .flatten()
+            .map(|n| (Ref::Col(abs, n), j))
+    } else {
+        let n: u32 = run.iter().collect::<String>().parse().ok()?;
+        (run.len() <= 7 && (1..=1_048_576).contains(&n)).then_some((Ref::Row(abs, n), j))
+    }
+}
+
+/// A whole-column (`A:A`, `$A:B`) or whole-row (`1:1`, `2:$5`) range at `i`: both sides and the end.
+fn parse_axis_range(chars: &[char], i: usize, column: bool) -> Option<(Ref, Ref, usize)> {
+    let (a, j) = parse_axis(chars, i, column)?;
+    if chars.get(j) != Some(&':') {
+        return None;
+    }
+    let (b, end) = parse_axis(chars, j + 1, column)?;
+    // Not part of a longer name, a function or a cell reference (A:A1).
+    if chars
+        .get(end)
+        .is_some_and(|c| is_ident(*c) || *c == '(' || *c == '!')
+    {
+        return None;
+    }
+    Some((a, b, end))
+}
+
+/// Rewrite the references of a formula with `sub`, leaving string literals and quoted sheet names alone.
+fn map_refs(f: &str, mut sub: impl FnMut(Ref) -> String) -> String {
     let chars: Vec<char> = f.chars().collect();
     let mut out = String::with_capacity(f.len());
     let mut i = 0;
@@ -541,11 +596,30 @@ fn map_refs(f: &str, mut sub: impl FnMut(CellRef) -> String) -> String {
             let end = (j + 1).min(chars.len());
             out.extend(chars.get(i..end).unwrap_or_default());
             i = end;
-        } else if c == '$' || c.is_ascii_alphabetic() {
+        } else if c == '$' || c.is_ascii_alphanumeric() {
             let after_ident = i > 0 && chars.get(i - 1).is_some_and(|p| is_ident(*p));
+            let axis = if after_ident {
+                None
+            } else {
+                let column = !c.is_ascii_digit()
+                    && (c != '$' || chars.get(i + 1).is_some_and(char::is_ascii_alphabetic));
+                parse_axis_range(&chars, i, column)
+            };
+            if let Some((a, b, end)) = axis {
+                out.push_str(&sub(a));
+                out.push(':');
+                out.push_str(&sub(b));
+                i = end;
+                continue;
+            }
+            if c.is_ascii_digit() {
+                out.push(c);
+                i += 1;
+                continue;
+            }
             match parse_ref(&chars, i).filter(|_| !after_ident) {
                 Some((r, end)) => {
-                    out.push_str(&sub(r));
+                    out.push_str(&sub(Ref::Cell(r)));
                     i = end;
                 }
                 None => {
@@ -576,12 +650,14 @@ pub(crate) fn to_relative(f: &str, row: u32, col: u32) -> String {
             format!("~{}", i64::from(n) - i64::from(base))
         }
     };
-    map_refs(f, |r| {
-        format!(
+    map_refs(f, |r| match r {
+        Ref::Cell(r) => format!(
             "\u{1}{},{}\u{2}",
             part(r.row_abs, r.row, row),
             part(r.col_abs, r.col, col)
-        )
+        ),
+        Ref::Col(abs, n) => format!("\u{1}c{}\u{2}", part(abs, n, col)),
+        Ref::Row(abs, n) => format!("\u{1}r{}\u{2}", part(abs, n, row)),
     })
 }
 
@@ -606,6 +682,25 @@ pub(crate) fn to_a1(rel: &str, row: u32, col: u32) -> String {
                 u32::try_from(i64::from(base) + d).ok().map(|n| (false, n))
             }
         };
+        if let Some((axis, p)) = spec
+            .split_at_checked(1)
+            .filter(|(a, _)| *a == "c" || *a == "r")
+        {
+            let column = axis == "c";
+            match resolve(p, if column { col } else { row }) {
+                Some((abs, n)) if n >= 1 => out.push_str(&format!(
+                    "{}{}",
+                    if abs { "$" } else { "" },
+                    if column {
+                        col_letters(n)
+                    } else {
+                        n.to_string()
+                    }
+                )),
+                _ => out.push_str("#REF!"),
+            }
+            continue;
+        }
         let (rp, cp) = spec.split_once(',').unwrap_or_default();
         match (resolve(rp, row), resolve(cp, col)) {
             (Some((ra, r)), Some((ca, c))) if r >= 1 && c >= 1 => {
@@ -640,6 +735,67 @@ mod tests {
             to_a1(&rel, 6, 2),
             "SUM($A$1:B4)+\"B5\"+'My Sheet'!C5+LOG10(A3)"
         );
+    }
+
+    /// A formula entered at `(r0, c0)` and shared down or across to `(r, c)`, as A1 text.
+    fn moved(f: &str, r0: u32, c0: u32, r: u32, c: u32) -> String {
+        to_a1(&to_relative(f, r0, c0), r, c)
+    }
+
+    #[test]
+    fn whole_column_references_shift_like_excel() {
+        // Filled one column right (Excel: A:A becomes B:B, $A:B becomes $A:C).
+        assert_eq!(moved("SUM(A:A)", 1, 1, 1, 2), "SUM(B:B)");
+        assert_eq!(moved("SUM($A:B)", 1, 3, 1, 4), "SUM($A:C)");
+        assert_eq!(moved("SUM($A:$B)", 1, 3, 5, 9), "SUM($A:$B)");
+        // Down: columns stay.
+        assert_eq!(moved("SUM(A:A)", 1, 2, 4, 2), "SUM(A:A)");
+        assert_eq!(
+            moved("COUNTA(Sheet1!A:A)", 1, 2, 1, 3),
+            "COUNTA(Sheet1!B:B)"
+        );
+        assert_eq!(
+            moved("SUM('My Sheet'!A:C)", 1, 4, 1, 5),
+            "SUM('My Sheet'!B:D)"
+        );
+        assert_eq!(moved("SUM(AA:AB)", 1, 1, 1, 2), "SUM(AB:AC)");
+    }
+
+    #[test]
+    fn whole_row_references_shift_like_excel() {
+        assert_eq!(moved("SUM(1:1)", 2, 1, 3, 1), "SUM(2:2)");
+        assert_eq!(moved("SUM(2:$5)", 1, 1, 3, 1), "SUM(4:$5)");
+        assert_eq!(moved("SUM($1:$3)", 1, 1, 9, 1), "SUM($1:$3)");
+        assert_eq!(moved("SUM(1:1)", 2, 1, 2, 7), "SUM(1:1)");
+        assert_eq!(
+            moved("SUM('My Sheet'!1:3)", 5, 1, 6, 1),
+            "SUM('My Sheet'!2:4)"
+        );
+        assert_eq!(moved("SUM(Sheet1!1:3)", 5, 1, 6, 1), "SUM(Sheet1!2:4)");
+        // Moved above the first row: Excel gives #REF!.
+        assert_eq!(moved("SUM(1:1)", 2, 1, 1, 1), "SUM(#REF!:#REF!)");
+    }
+
+    #[test]
+    fn axis_lookalikes_are_not_shifted() {
+        for f in [
+            "\"A:A\"&\"1:3\"",
+            "LOG10(A1)+LOG10(B:B)*0",
+            "Total:Other",
+            "SUM(MyName)",
+            "1.5+2",
+            "IF(A1>1,\"1:1\",0)",
+            "'1:3'!A1",
+        ] {
+            let at = moved(f, 1, 1, 1, 1);
+            assert_eq!(at, f);
+        }
+        // Names, functions and strings stay while real references move.
+        assert_eq!(
+            moved("LOG10(A:A)+Rate+\"A:A\"", 1, 1, 1, 2),
+            "LOG10(B:B)+Rate+\"A:A\""
+        );
+        assert_eq!(moved("SUM(A1:B2)+A:A", 1, 1, 2, 1), "SUM(A2:B3)+A:A");
     }
 
     fn cell(v: &str) -> GridCell {
