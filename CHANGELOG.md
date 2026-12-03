@@ -51,6 +51,11 @@ All figures were measured on an Apple Silicon Mac with release builds, best of s
 ### Fixed
 - Word: a text edit inside a text box also reaches its fallback copy, and accept and reject handle section, table, row, cell and numbering changes and moved ranges.
 - Excel dropdowns, formulas and Word watermarks are bounded by limits, so a crafted file cannot make a read slow or large.
+- `fetlar edit` refuses a Word or PowerPoint part nested deeper than 256 levels, the reader's limit, with a clear error and the file untouched; deeply nested crafted files no longer crash it or make it slow.
+- Comparing or editing a workbook whose cells are stored out of order is as fast as in order (a crafted 200,000-row sheet: 33 s before, 0.13 s after).
+- Edits never write characters that XML cannot hold, so the edited file always opens; Excel edits keep attribute prefixes; text hidden by a character style is not matched by a Word replace; the edit size limit covers the whole call.
+- The MCP edit tool recognises a macro file by its content (VBA parts, content types, relationships), not only by its name, and refuses a file it cannot check.
+- Word watermark text leaves out hidden runs.
 
 ## 0.6.0 (2026-12-03)
 
