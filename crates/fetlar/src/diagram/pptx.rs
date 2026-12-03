@@ -165,6 +165,7 @@ fn sp(sh: Node, cur: &Xf, shapes: &mut Vec<ShapeIn>, lines: &mut Vec<LineIn>) {
     let ph = path(sh, &[(P, "nvSpPr"), (P, "nvPr"), (P, "ph")]).is_some();
     shapes.push(ShapeIn {
         id,
+        key: sh.id().get_usize(),
         text,
         rtl,
         bbox: page_box(&unit),
@@ -226,6 +227,7 @@ fn pic(sh: Node, cur: &Xf, shapes: &mut Vec<ShapeIn>) {
     let rtl = crate::util::rtl_text(&alt);
     shapes.push(ShapeIn {
         id: id_of(nv),
+        key: sh.id().get_usize(),
         text: alt,
         rtl,
         bbox: page_box(&x.xf().then(cur)),

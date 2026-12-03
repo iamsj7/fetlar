@@ -908,29 +908,54 @@ impl<'p> Docx<'p> {
     /// Text boxes, charts, SmartArt and pictures inside a drawing, as extra blocks after the paragraph.
     fn drawing(&mut self, el: Node, extras: &mut Vec<Block>) {
         let stop = (W, "txbxContent");
-        // Connector diagrams (groups and canvases of shapes): the diagram takes its shapes' text.
-        let mut taken: HashSet<String> = HashSet::new();
+        // Connector diagrams (groups and canvases of shapes): the diagram takes its shapes' text. Node text is
+        // read with the document's own rules (hidden text stays hidden), once per text box.
+        let mut taken: HashSet<usize> = HashSet::new();
+        let mut cached: HashMap<usize, Vec<Block>> = HashMap::new();
         if self.diagrams != crate::DiagramMode::Off {
-            let (shapes, lines) = crate::diagram::docx::collect(el, &|| self.pkg.over_time());
-            let page = crate::diagram::docx::page_of(&shapes);
-            let built = crate::diagram::resolve::build(&shapes, &lines, page, self.diagrams, false);
-            for b in built {
-                let rtl =
-                    b.diagram.nodes.iter().filter(|n| n.rtl).count() * 2 > b.diagram.nodes.len();
-                let text = crate::diagram::render::lines(&b.diagram, rtl).join("\n");
-                extras.push(Block::diagram(text, rtl, b.diagram));
-                taken.extend(b.consumed);
+            let (mut shapes, lines, bodies) =
+                crate::diagram::docx::collect(el, &|| self.pkg.over_time());
+            if !lines.is_empty() {
+                for (i, tx) in bodies {
+                    let blocks = self.blocks(tx);
+                    let text = blocks
+                        .iter()
+                        .map(|b| b.text.as_str())
+                        .filter(|t| crate::util::has_text(t))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if let Some(sh) = shapes.get_mut(i) {
+                        sh.rtl = rtl_text(&text);
+                        sh.text = text;
+                    }
+                    cached.insert(tx.id().get_usize(), blocks);
+                }
+                crate::diagram::docx::finish(&mut shapes);
+                let page = crate::diagram::docx::page_of(&shapes);
+                let built =
+                    crate::diagram::resolve::build(&shapes, &lines, page, self.diagrams, false);
+                for b in built {
+                    let rtl = b.diagram.nodes.iter().filter(|n| n.rtl).count() * 2
+                        > b.diagram.nodes.len();
+                    let text = crate::diagram::render::lines(&b.diagram, rtl).join("\n");
+                    extras.push(Block::diagram(text, rtl, b.diagram));
+                    taken.extend(b.consumed);
+                }
             }
         }
+        // A text box belongs to its `wps:wsp`: skipped only when the diagram took that shape.
+        let owner_key = |tx: Node| {
+            tx.ancestors()
+                .find(|a| crate::diagram::docx::is_wsp(*a))
+                .map(|a| a.id().get_usize())
+        };
         for txbx in iter_outside(el, W, "txbxContent", stop) {
-            if !taken.is_empty() {
-                let owner = txbx
-                    .ancestors()
-                    .find(|a| a.tag_name().name() == "wsp")
-                    .map(crate::diagram::docx::shape_id);
-                if owner.is_some_and(|o| taken.contains(&o)) {
-                    continue;
-                }
+            if owner_key(txbx).is_some_and(|k| taken.contains(&k)) {
+                continue;
+            }
+            if let Some(b) = cached.remove(&txbx.id().get_usize()) {
+                extras.extend(b);
+                continue;
             }
             let b = self.blocks(txbx);
             extras.extend(b);

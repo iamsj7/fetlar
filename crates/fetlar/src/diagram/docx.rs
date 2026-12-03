@@ -8,36 +8,56 @@ use super::drawingml::{
 use super::geom::{bbox_of, Rect, Xf};
 use super::resolve::{LineIn, ShapeIn};
 use crate::pkg::{A, MC, W};
-use crate::util::{has_text, rtl_text};
-use crate::xml::{child, is, iter, kids, text, Node};
+use crate::xml::{child, is, iter, kids, Node};
 
 const WPS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 const WPG: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
 const WPC: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas";
 const MAX_DEPTH: usize = 64;
 
-/// The id a shape goes by: its `wps:cNvPr/@id`, else a name made from its place in the XML. Used both to
-/// glue connectors and to tell the text walker which text boxes a diagram took.
-pub(crate) fn shape_id(wsp: Node) -> String {
-    match child(wsp, WPS, "cNvPr")
+/// The id the file gives a shape (`wps:cNvPr/@id`); empty when it has none.
+fn shape_id(wsp: Node) -> String {
+    child(wsp, WPS, "cNvPr")
         .and_then(|c| c.attribute("id"))
-        .filter(|v| !v.is_empty())
-    {
-        Some(v) => v.to_string(),
-        None => format!("#{}", wsp.id().get_usize()),
-    }
+        .unwrap_or("")
+        .to_string()
 }
 
-/// Shapes and lines of one `w:drawing` (or any element holding drawings).
-pub(crate) fn collect(el: Node, over_time: &dyn Fn() -> bool) -> (Vec<ShapeIn>, Vec<LineIn>) {
+/// Whether `n` is a `wps:wsp`.
+pub(crate) fn is_wsp(n: Node) -> bool {
+    is(n, WPS, "wsp")
+}
+
+/// A shape's text box: the index of its `ShapeIn` and its `w:txbxContent`. The caller reads the text with the
+/// document's own rules (hidden text, fields), then calls [`finish`].
+pub(crate) type Body<'a, 'i> = (usize, Node<'a, 'i>);
+
+/// Shapes (without text) and lines of one `w:drawing` (or any element holding drawings), and the text boxes.
+pub(crate) fn collect<'a, 'i>(
+    el: Node<'a, 'i>,
+    over_time: &dyn Fn() -> bool,
+) -> (Vec<ShapeIn>, Vec<LineIn>, Vec<Body<'a, 'i>>) {
     let mut shapes = Vec::new();
     let mut lines = Vec::new();
+    let mut bodies = Vec::new();
     for gd in iter(el, A, "graphicData") {
-        walk(gd, &Xf::identity(), &mut shapes, &mut lines, over_time, 0);
+        walk(
+            gd,
+            &Xf::identity(),
+            &mut shapes,
+            &mut lines,
+            &mut bodies,
+            over_time,
+            0,
+        );
     }
-    let page = page_of(&shapes);
-    super::pptx::reading_order(&mut shapes, &page);
-    (shapes, lines)
+    (shapes, lines, bodies)
+}
+
+/// Number the shapes in reading order, once their text is in.
+pub(crate) fn finish(shapes: &mut [ShapeIn]) {
+    let page = page_of(shapes);
+    super::pptx::reading_order(shapes, &page);
 }
 
 pub(crate) fn page_of(shapes: &[ShapeIn]) -> Rect {
@@ -49,11 +69,12 @@ pub(crate) fn page_of(shapes: &[ShapeIn]) -> Rect {
     bbox_of(&pts)
 }
 
-fn walk(
-    node: Node,
+fn walk<'a, 'i>(
+    node: Node<'a, 'i>,
     cur: &Xf,
     shapes: &mut Vec<ShapeIn>,
     lines: &mut Vec<LineIn>,
+    bodies: &mut Vec<Body<'a, 'i>>,
     over_time: &dyn Fn() -> bool,
     depth: usize,
 ) {
@@ -66,7 +87,7 @@ fn walk(
         }
         if is(k, MC, "AlternateContent") {
             if let Some(choice) = child(k, MC, "Choice") {
-                walk(choice, cur, shapes, lines, over_time, depth + 1);
+                walk(choice, cur, shapes, lines, bodies, over_time, depth + 1);
             }
         } else if is(k, WPG, "wgp") || is(k, WPG, "grpSp") {
             let g = child(k, WPG, "grpSpPr")
@@ -76,16 +97,22 @@ fn walk(
                 Some(g) => g.then(cur),
                 None => *cur,
             };
-            walk(k, &inner, shapes, lines, over_time, depth + 1);
+            walk(k, &inner, shapes, lines, bodies, over_time, depth + 1);
         } else if is(k, WPC, "wpc") {
-            walk(k, cur, shapes, lines, over_time, depth + 1);
+            walk(k, cur, shapes, lines, bodies, over_time, depth + 1);
         } else if is(k, WPS, "wsp") {
-            wsp(k, cur, shapes, lines);
+            wsp(k, cur, shapes, lines, bodies);
         }
     }
 }
 
-fn wsp(sh: Node, cur: &Xf, shapes: &mut Vec<ShapeIn>, lines: &mut Vec<LineIn>) {
+fn wsp<'a, 'i>(
+    sh: Node<'a, 'i>,
+    cur: &Xf,
+    shapes: &mut Vec<ShapeIn>,
+    lines: &mut Vec<LineIn>,
+    bodies: &mut Vec<Body<'a, 'i>>,
+) {
     let Some(sp_pr) = child(sh, WPS, "spPr") else {
         return;
     };
@@ -95,20 +122,10 @@ fn wsp(sh: Node, cur: &Xf, shapes: &mut Vec<ShapeIn>, lines: &mut Vec<LineIn>) {
     let id = shape_id(sh);
     let unit = x.xf().then(cur);
     let cnv = child(sh, WPS, "cNvCnPr");
-    let mut body = String::new();
-    if let Some(tx) = child(sh, WPS, "txbx").and_then(|t| child(t, W, "txbxContent")) {
-        let mut ls: Vec<String> = Vec::new();
-        for p in iter(tx, W, "p") {
-            let t: String = iter(p, W, "t").map(text).collect();
-            if has_text(&t) {
-                ls.push(t);
-            }
-        }
-        body = ls.join("\n");
-    }
+    let txbx = child(sh, WPS, "txbx").and_then(|t| child(t, W, "txbxContent"));
     let prst = preset(sp_pr);
     let line_like = cnv.is_some()
-        || (body.is_empty()
+        || (txbx.is_none()
             && (prst.as_deref().is_some_and(is_line_preset) || custgeom_is_open_line(sp_pr)));
     if line_like {
         let (u0, u1) = if prst.is_none() && child(sp_pr, A, "custGeom").is_some() {
@@ -141,11 +158,14 @@ fn wsp(sh: Node, cur: &Xf, shapes: &mut Vec<ShapeIn>, lines: &mut Vec<LineIn>) {
         unit.apply((0.0, 1.0)),
         unit.apply((1.0, 1.0)),
     ]);
-    let rtl = rtl_text(&body);
+    if let Some(t) = txbx {
+        bodies.push((shapes.len(), t));
+    }
     shapes.push(ShapeIn {
         id,
-        text: body,
-        rtl,
+        key: sh.id().get_usize(),
+        text: String::new(),
+        rtl: false,
         bbox,
         preset: prst,
         title: false,

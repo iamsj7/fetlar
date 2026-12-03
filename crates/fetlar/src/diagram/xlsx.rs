@@ -202,6 +202,7 @@ fn item(
     ]);
     shapes.push(ShapeIn {
         id,
+        key: k.id().get_usize(),
         text: body,
         rtl,
         bbox,

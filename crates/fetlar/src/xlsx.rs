@@ -1258,7 +1258,7 @@ impl<'p> Xlsx<'p> {
                 let dsrc = self.pkg.text(&drawing)?;
                 let ddoc = parse_xml(&dsrc)?;
                 // Connector diagrams: the shapes they take are not read again as text boxes.
-                let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
+                let mut taken: std::collections::HashSet<usize> = std::collections::HashSet::new();
                 if self.diagrams != crate::DiagramMode::Off {
                     let (shapes, lines) =
                         crate::diagram::xlsx::collect(ddoc.root_element(), &|| {
@@ -1276,7 +1276,7 @@ impl<'p> Xlsx<'p> {
                     }
                 }
                 for sp in iter(ddoc.root(), XDR, "sp") {
-                    if taken.contains(&crate::diagram::xlsx::shape_id(sp)) {
+                    if taken.contains(&sp.id().get_usize()) {
                         continue;
                     }
                     if let Some(tb) = child(sp, XDR, "txBody") {

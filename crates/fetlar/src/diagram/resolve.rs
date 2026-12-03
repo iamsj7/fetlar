@@ -26,7 +26,10 @@ pub(crate) const NEAR_IN_DEFAULT: bool = true;
 
 /// A shape the format reader collected.
 pub(crate) struct ShapeIn {
+    /// The id the file gives the shape (connectors glue to it). May be empty or repeated: then it glues nothing.
     pub id: String,
+    /// Identity of the shape in the file (its XML node), unique per page: what `Built::consumed` returns.
+    pub key: usize,
     pub text: String,
     pub rtl: bool,
     pub bbox: Rect,
@@ -57,8 +60,8 @@ pub(crate) struct LineIn {
 /// One diagram found on a page.
 pub(crate) struct Built {
     pub diagram: Diagram,
-    /// Ids of the shapes the diagram took (nodes, label shapes, lane titles): the text walker skips them.
-    pub consumed: Vec<String>,
+    /// Keys of the shapes the diagram took (nodes, label shapes, lane titles): the text walker skips them.
+    pub consumed: Vec<usize>,
     /// The smallest reading-order index among the nodes: where the diagram goes among the page's blocks.
     pub first_order: usize,
     /// The diagram's own caption, when the format reader can tell (not set by `build`).
@@ -305,7 +308,11 @@ pub(crate) fn build(
     let area = |r: &Rect| r.w * r.h;
     let mut lane_shape = vec![false; shapes.len()];
     for (i, s) in shapes.iter().enumerate() {
-        if !cand[i] || !has_text(&s.text) || glued.contains(s.id.as_str()) || area(&s.bbox) <= 0.0 {
+        if !cand[i]
+            || !has_text(&s.text)
+            || (!s.id.is_empty() && glued.contains(s.id.as_str()))
+            || area(&s.bbox) <= 0.0
+        {
             continue;
         }
         let inside = grid
@@ -332,10 +339,15 @@ pub(crate) fn build(
     let node: Vec<bool> = (0..shapes.len())
         .map(|i| cand[i] && !lane_shape[i])
         .collect();
+    // A file id that is empty or used twice glues nothing (the connector falls back to its geometry).
+    let mut id_count: HashMap<&str, usize> = HashMap::new();
+    for s in shapes {
+        *id_count.entry(s.id.as_str()).or_default() += 1;
+    }
     let mut ids: HashMap<&str, usize> = HashMap::new();
     for (i, s) in shapes.iter().enumerate() {
-        if node[i] {
-            ids.entry(s.id.as_str()).or_insert(i);
+        if node[i] && !s.id.is_empty() && id_count.get(s.id.as_str()) == Some(&1) {
+            ids.insert(s.id.as_str(), i);
         }
     }
     let r = Resolver {
@@ -556,17 +568,17 @@ pub(crate) fn build(
         let unresolved = members.iter().map(|&i| shape_unresolved[i]).sum::<usize>()
             + if ci == 0 { page_unresolved } else { 0 };
         let kind = classify(&nodes, &dedges);
-        let mut consumed: Vec<String> = members.iter().map(|&i| shapes[i].id.clone()).collect();
+        let mut consumed: Vec<usize> = members.iter().map(|&i| shapes[i].key).collect();
         consumed.extend(
             ces.iter()
                 .filter_map(|e| e.label_shape)
-                .map(|i| shapes[i].id.clone()),
+                .map(|i| shapes[i].key),
         );
         consumed.extend(
             used_lanes
                 .iter()
                 .filter(|&&j| has_text(&shapes[j].text))
-                .map(|&j| shapes[j].id.clone()),
+                .map(|&j| shapes[j].key),
         );
         let _ = rtl_page;
         out.push(Built {
@@ -681,6 +693,7 @@ mod tests {
     ) -> ShapeIn {
         ShapeIn {
             id: id.into(),
+            key: order,
             text: text.into(),
             rtl: false,
             bbox: Rect { x, y, w, h },
@@ -808,8 +821,8 @@ mod tests {
             .all(|e| e.found == Found::Glued && e.directed));
         let dec = d.nodes.iter().find(|n| n.text == "Over 10,000?").unwrap();
         assert_eq!(dec.role, Role::Decision);
-        for id in ["1", "2", "3", "4", "5", "6", "7", "8"] {
-            assert!(out[0].consumed.contains(&id.to_string()), "{id}");
+        for k in 0..8usize {
+            assert!(out[0].consumed.contains(&k), "{k}");
         }
         let labels: Vec<_> = d.edges.iter().filter_map(|e| e.label.as_deref()).collect();
         assert!(labels.contains(&"Yes") && labels.contains(&"No"));
@@ -895,6 +908,39 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_ids_glue_nothing() {
+        // Two shapes share the id "x": a connector glued to "x" must not pick one of them; with no
+        // geometry to go on it resolves to nothing, and the shapes' text is not consumed.
+        let shapes = vec![
+            sh("x", "A", 0.0, 0.0, 1.0e6, 1.0e6, Some("rect"), 0),
+            sh("x", "B", 3.0e6, 0.0, 1.0e6, 1.0e6, Some("rect"), 1),
+            sh("c", "C", 6.0e6, 0.0, 1.0e6, 1.0e6, Some("rect"), 2),
+        ];
+        let lines = vec![ln(
+            "l",
+            (9.0e6, 4.0e6),
+            (6.5e6, 0.5e6),
+            Some("x"),
+            Some("c"),
+        )];
+        let out = build(&shapes, &lines, page(), DiagramMode::All, false);
+        assert!(out.is_empty(), "{}", out.len());
+    }
+
+    #[test]
+    fn empty_ids_never_match() {
+        let shapes = vec![
+            sh("", "A", 0.0, 0.0, 1.0e6, 1.0e6, Some("rect"), 0),
+            sh("", "B", 3.0e6, 0.0, 1.0e6, 1.0e6, Some("rect"), 1),
+        ];
+        // Glued to the empty id, ends in empty space: nothing resolves.
+        let mut l = ln("l", (9.0e6, 4.0e6), (10.0e6, 5.0e6), None, None);
+        l.st = Some(String::new());
+        l.end = Some(String::new());
+        assert!(build(&shapes, &[l], page(), DiagramMode::All, false).is_empty());
+    }
+
+    #[test]
     fn strict_drops_near() {
         let shapes = vec![
             sh("a", "A", 0.0, 0.0, 1.0e6, 1.0e6, Some("rect"), 0),
@@ -950,7 +996,7 @@ mod tests {
         assert_eq!(d.lanes.len(), 1);
         assert_eq!(d.lanes[0].title, "Finance");
         assert!(d.nodes.iter().all(|n| n.lane == Some(1)));
-        assert!(out[0].consumed.contains(&"lane".to_string()));
+        assert!(out[0].consumed.contains(&0));
     }
 
     #[test]

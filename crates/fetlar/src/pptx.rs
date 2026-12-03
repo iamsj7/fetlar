@@ -57,8 +57,8 @@ fn apply(chain: &[Xf], x: f64, y: f64) -> (f64, f64) {
 }
 
 struct Item {
-    /// The shape's `cNvPr/@id`, for diagrams to claim it.
-    id: Option<String>,
+    /// The shape's XML node, for diagrams to claim it (not the file's id: that can repeat).
+    key: usize,
     y: f64,
     x: f64,
     title: bool,
@@ -459,13 +459,8 @@ impl<'p> Pptx<'p> {
                     .collect()
             };
             if !blocks.is_empty() {
-                let id = path(sh, &[(P, "nvSpPr"), (P, "cNvPr")])
-                    .or_else(|| path(sh, &[(P, "nvGraphicFramePr"), (P, "cNvPr")]))
-                    .or_else(|| path(sh, &[(P, "nvPicPr"), (P, "cNvPr")]))
-                    .and_then(|c| c.attribute("id"))
-                    .map(str::to_string);
                 items.push(Item {
-                    id,
+                    key: sh.id().get_usize(),
                     y,
                     x,
                     title: matches!(ph_type.as_deref(), Some("title" | "ctrTitle")),
@@ -504,11 +499,11 @@ impl<'p> Pptx<'p> {
             .and_then(|it| it.blocks.first())
             .map(|b| b.text.clone())
             .filter(|t| has_text(t));
-        let taken: HashSet<&str> = built
+        let taken: HashSet<usize> = built
             .iter()
-            .flat_map(|b| b.consumed.iter().map(String::as_str))
+            .flat_map(|b| b.consumed.iter().copied())
             .collect();
-        items.retain(|it| it.id.as_deref().is_none_or(|id| !taken.contains(id)));
+        items.retain(|it| !taken.contains(&it.key));
         let single = built.len() == 1;
         for b in &built {
             let (y, x) = shapes
@@ -522,7 +517,7 @@ impl<'p> Pptx<'p> {
                 block.title = slide_title.clone();
             }
             items.push(Item {
-                id: None,
+                key: usize::MAX,
                 y,
                 x,
                 title: false,

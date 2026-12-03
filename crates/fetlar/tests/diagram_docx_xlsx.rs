@@ -144,3 +144,107 @@ fn excel_sheet_flow() {
         .iter()
         .all(|b| b.kind != Kind::Paragraph || b.text != "Intake"));
 }
+
+/// A group whose shapes carry no `wps:cNvPr` ids at all, plus a text box the lines never touch.
+fn group_without_ids(first_text_runs: &str) -> String {
+    let nb = |text_runs: &str, x: i64, y: i64| {
+        format!(
+            r#"<wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="1200000" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p>{text_runs}</w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>"#
+        )
+    };
+    let run = |t: &str| format!("<w:r><w:t>{t}</w:t></w:r>");
+    let line = format!(
+        r#"<wps:wsp><wps:cNvCnPr/><wps:spPr><a:xfrm><a:off x="1200000" y="250000"/><a:ext cx="600000" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln><a:tailEnd type="triangle"/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp>"#
+    );
+    let inner = nb(first_text_runs, 0, 0)
+        + &nb(&run("Second"), 1_800_000, 0)
+        + &line
+        + &nb(&run("Stray note"), 0, 3_000_000);
+    format!(
+        r#"<w:drawing><wp:inline><wp:docPr id="1" name="Group"/><a:graphic><a:graphicData uri="{WPG}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4800000" cy="3500000"/><a:chOff x="0" y="0"/><a:chExt cx="4800000" cy="3500000"/></a:xfrm></wpg:grpSpPr>{inner}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing>"#
+    )
+}
+
+#[test]
+fn empty_ids_never_match() {
+    let body = format!(
+        r#"<w:p {NS}><w:r>{}</w:r></w:p>"#,
+        group_without_ids("<w:r><w:t>First</w:t></w:r>")
+    );
+    let doc = read_bytes(docx(&body), &Options::default()).unwrap();
+    let d = doc.pages[0]
+        .blocks
+        .iter()
+        .find_map(|b| b.diagram.as_ref())
+        .expect("diagram by geometry");
+    assert_eq!(d.nodes.len(), 2);
+    // The text box no line touches keeps its text; nothing was dropped by an empty id.
+    let text = md(&doc);
+    assert!(text.contains("Stray note"), "{text}");
+    assert_eq!(text.matches("First").count(), 1, "{text}");
+}
+
+#[test]
+fn hidden_run_not_in_node_text() {
+    let runs =
+        r#"<w:r><w:t>Visible </w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>SECRET</w:t></w:r>"#;
+    let body = format!(r#"<w:p {NS}><w:r>{}</w:r></w:p>"#, group_without_ids(runs));
+    let data = docx(&body);
+    let doc = read_bytes(data.clone(), &Options::default()).unwrap();
+    let text = md(&doc);
+    assert!(
+        text.contains("Visible") && !text.contains("SECRET"),
+        "{text}"
+    );
+    let shown = read_bytes(
+        data,
+        &Options {
+            hidden: true,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert!(md(&shown).contains("SECRET"));
+}
+
+#[test]
+fn duplicate_shape_ids_do_not_drop_text_in_excel() {
+    // A stray text box that shares its id with a diagram node must keep its text.
+    let drawing = format!(
+        r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="{A}">{}{}{}{}</xdr:wsDr>"#,
+        xsp(2, "Intake", 0, 5),
+        xsp(3, "Approve", 4, 5),
+        xcxn(5, 2, 4, 6, 99, 98),
+        xsp(2, "Stray words", 0, 30),
+    );
+    let data = package(&[
+        (
+            "_rels/.rels",
+            rels(&[rel("r1", "officeDocument", "xl/workbook.xml")]),
+        ),
+        (
+            "xl/workbook.xml",
+            format!(
+                r#"<workbook xmlns="{S}" xmlns:r="{R}"><sheets><sheet name="Flow" r:id="r1"/></sheets></workbook>"#
+            ),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            rels(&[rel("r1", "worksheet", "worksheets/sheet1.xml")]),
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            format!(
+                r#"<worksheet xmlns="{S}" xmlns:r="{R}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Process</t></is></c></row></sheetData><drawing r:id="d1"/></worksheet>"#
+            ),
+        ),
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels",
+            rels(&[rel("d1", "drawing", "../drawings/drawing1.xml")]),
+        ),
+        ("xl/drawings/drawing1.xml", drawing),
+    ]);
+    let doc = read_bytes(data, &Options::default()).unwrap();
+    let text = md(&doc);
+    assert!(text.contains("Stray words"), "{text}");
+}

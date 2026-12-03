@@ -304,3 +304,56 @@ fn goldens_do_not_change_with_diagrams_on_or_off() {
     }
     assert!(n >= 2, "pptx fixtures missing");
 }
+
+#[test]
+fn duplicate_shape_ids_do_not_drop_text() {
+    // Two boxes joined by a line that touches both; a third text box repeats the first one's id.
+    let mut s = sp(
+        2, "A", "Alpha", 1_000_000, 1_000_000, 2_000_000, 800_000, "rect",
+    );
+    s += &sp(
+        3, "B", "Beta", 5_000_000, 1_000_000, 2_000_000, 800_000, "rect",
+    );
+    s += &cxn(4, 3_000_000, 1_400_000, 2_000_000, 0, "", None);
+    s += &tb(2, "Stray words", 1_000_000, 5_000_000, 3_000_000, 400_000);
+    let doc = read_bytes(pptx(&[&s]), &Options::default()).unwrap();
+    let blocks = &doc.pages[0].blocks;
+    assert!(
+        blocks.iter().any(|b| b.kind == Kind::Diagram),
+        "diagram by geometry"
+    );
+    assert!(md(&doc).contains("Stray words"));
+}
+
+#[test]
+fn glue_to_a_repeated_id_falls_back_to_geometry() {
+    // The connector says it starts at id 2, but two shapes have that id: it must not pick either by id.
+    let mut s = sp(
+        2, "A", "Alpha", 1_000_000, 1_000_000, 2_000_000, 800_000, "rect",
+    );
+    s += &sp(
+        2,
+        "A2",
+        "Alpha twin",
+        1_000_000,
+        4_000_000,
+        2_000_000,
+        800_000,
+        "rect",
+    );
+    s += &sp(
+        3, "B", "Beta", 5_000_000, 1_000_000, 2_000_000, 800_000, "rect",
+    );
+    s += &cxn(4, 3_000_000, 1_400_000, 2_000_000, 0, "", Some((2, 3)));
+    let doc = read_bytes(pptx(&[&s]), &Options::default()).unwrap();
+    let d = doc.pages[0]
+        .blocks
+        .iter()
+        .find_map(|b| b.diagram.as_ref())
+        .unwrap();
+    let e = &d.edges[0];
+    assert_eq!(e.found, Found::Touching);
+    let name = |id: u32| d.nodes.iter().find(|n| n.id == id).unwrap().text.clone();
+    assert_eq!(name(e.from), "Alpha");
+    assert!(md(&doc).contains("Alpha twin"));
+}
