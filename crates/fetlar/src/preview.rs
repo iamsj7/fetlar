@@ -275,6 +275,12 @@ fn block(b: &Block, out: &mut String, limit: usize) {
             inline(b, out, limit);
             out.push_str("</div>");
         }
+        Kind::Diagram => {
+            // Task 7 draws the graph; until then the readable steps are shown as text.
+            out.push_str(&format!("<pre dir=\"{d}\">"));
+            escape(&b.text, out);
+            out.push_str("</pre>");
+        }
         Kind::Image => {}
     }
 }

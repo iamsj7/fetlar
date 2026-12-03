@@ -658,6 +658,10 @@ fn tools() -> Value {
         "type": "boolean", "default": false,
         "description": "Show what formatting and annotations say, which plain text loses: Word highlight, text colour, bold and italic; cell fills and font colours in Word tables and Excel (theme colours resolved, with a colour name such as red or green); comments and notes with author, date and the text or cell they are on; tracked insertions and deletions with author and date; conditional formatting that applies; dropdown lists of allowed values; hyperlink targets; picture alt text; equations as text. Markdown gets inline HTML (<mark data-color=\"yellow\">, <ins>, <del>) and markers such as [fill:FF0000 red] after a cell; JSON adds marks (character offsets into the block text), cell_marks and comments. Use it when the user asks about colours, highlights, status, comments, edits or dropdowns."
     });
+    let diagrams = json!({
+        "type": "string", "enum": ["on", "strict", "all", "off"], "default": "on",
+        "description": "Flowcharts, connector diagrams and SmartArt read as numbered steps and links (on). strict keeps only links the file states or that touch; all also keeps links found by position even when unsure; off gives the scattered text as before."
+    });
     json!([
         {
             "name": "describe_office_file",
@@ -691,6 +695,7 @@ fn tools() -> Value {
                     "slide_numbers": { "type": "boolean", "default": false, "description": "Include PowerPoint slide numbers." },
                     "hidden": hidden,
                     "marks": marks,
+                    "diagrams": diagrams,
                     "normalize": {
                         "type": "string", "enum": ["none", "llm", "search"], "default": "none",
                         "description": "llm removes Arabic diacritics, tatweel and invisible characters; search also folds letter variants and digits."
@@ -755,6 +760,12 @@ fn open(args: &Value, budget: &Budget) -> Result<(PathBuf, Document), String> {
         slide_numbers: flag("slide_numbers", false),
         hidden: flag("hidden", false),
         marks: flag("marks", false),
+        diagrams: match args.get("diagrams").and_then(Value::as_str) {
+            Some("off") => fetlar::DiagramMode::Off,
+            Some("strict") => fetlar::DiagramMode::Strict,
+            Some("all") => fetlar::DiagramMode::All,
+            _ => fetlar::DiagramMode::On,
+        },
         deadline: Some(budget.deadline),
         ..crate::base_options()
     };

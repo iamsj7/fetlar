@@ -49,6 +49,13 @@ enum Tables {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum DiagramsArg {
+    On,
+    Strict,
+    All,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum Norm {
     None,
     Llm,
@@ -129,6 +136,21 @@ struct Cli {
     /// and [fill:FF0000 red] markers; JSON gets "marks", "cell_marks" and "comments"
     #[arg(long)]
     marks: bool,
+
+    /// Read flowcharts, connector diagrams and SmartArt as steps and links (on by default); strict: only links the
+    /// file states or that touch; all: also links found by position even when unsure
+    #[arg(
+        long,
+        value_enum,
+        value_name = "MODE",
+        default_value = "on",
+        conflicts_with = "no_diagrams"
+    )]
+    diagrams: DiagramsArg,
+
+    /// Leave diagrams as scattered text, as before 0.6.1
+    #[arg(long)]
+    no_diagrams: bool,
 
     /// Excel: read at most this many non-empty cells (the rest is cut off, with a note saying so)
     #[arg(long, value_name = "N", default_value_t = 2_000_000)]
@@ -306,6 +328,7 @@ pub(crate) struct Job {
     slide_numbers: bool,
     hidden: bool,
     marks: bool,
+    diagrams: fetlar::DiagramMode,
     max_cells: u64,
     timeout: Option<u64>,
     render: RenderOptions,
@@ -321,6 +344,15 @@ impl Job {
             slide_numbers: cli.slide_numbers,
             hidden: cli.hidden,
             marks: cli.marks,
+            diagrams: if cli.no_diagrams {
+                fetlar::DiagramMode::Off
+            } else {
+                match cli.diagrams {
+                    DiagramsArg::On => fetlar::DiagramMode::On,
+                    DiagramsArg::Strict => fetlar::DiagramMode::Strict,
+                    DiagramsArg::All => fetlar::DiagramMode::All,
+                }
+            },
             max_cells: cli.max_cells,
             timeout: cli.timeout,
             render: RenderOptions {
@@ -369,6 +401,7 @@ impl Job {
             slide_numbers: self.slide_numbers,
             hidden: self.hidden,
             marks: self.marks,
+            diagrams: self.diagrams,
             ..base_options()
         };
         opts.limits.max_cells = self.max_cells;

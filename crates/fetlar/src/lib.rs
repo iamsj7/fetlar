@@ -40,8 +40,9 @@ pub use error::{Error, Result};
 pub use input::InputFormat;
 pub use marks::{color_label, color_name};
 pub use model::{
-    Block, CellMark, Change, ChangeKind, Comment, DocKind, Document, Extra, Kind, Page, Span,
-    TextMark,
+    Block, CellMark, Change, ChangeKind, ChartInfo, Comment, DEdge, DNode, Diagram, DiagramKind,
+    DiagramMode, DiagramSource, DocKind, Document, Extra, Found, GanttTask, Kind, Lane, Page, Role,
+    Span, TextMark,
 };
 pub use normalize::Normalize;
 pub use render::MdTables;
@@ -103,6 +104,8 @@ pub struct Options {
     /// conditional formatting results, data validation lists, hyperlink targets, picture alternative text and
     /// equations as linear text. Off by default: the output is then exactly what it was before this option.
     pub marks: bool,
+    /// Read flowcharts, connector diagrams and SmartArt as steps and links (default `On`).
+    pub diagrams: DiagramMode,
 }
 
 impl Default for Options {
@@ -117,6 +120,7 @@ impl Default for Options {
             deadline: None,
             parallel: true,
             marks: false,
+            diagrams: DiagramMode::On,
         }
     }
 }
