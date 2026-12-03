@@ -25,8 +25,8 @@ const MAX_LINK_CELLS: i64 = 10_000;
 const MAX_OPTIONS: usize = 200;
 /// Options taken from a list on another sheet; the rest is counted (`Extra::Validation::more`).
 pub(super) const MAX_OTHER_OPTIONS: usize = 100;
-/// Lists on other sheets that are looked up per sheet (each is a pass over that sheet).
-const MAX_OTHER_LISTS: usize = 32;
+/// Lists on other sheets that are looked up in a workbook.
+pub(super) const MAX_OTHER_LISTS: usize = 32;
 
 /// The first [`MAX_OTHER_OPTIONS`] values of a range and how many more there are; None when the sheet is not in
 /// the workbook.
@@ -642,7 +642,6 @@ pub(super) fn validations(
     let mut out = Vec::new();
     // Cells looked at for all lists of the sheet together.
     let mut looked = 0usize;
-    let mut others = 0usize;
     for d in dvs {
         let typ = if d.typ.is_empty() { "any" } else { &d.typ };
         if typ == "any" {
@@ -686,8 +685,7 @@ pub(super) fn validations(
                         }
                     }
                     // Another sheet of this workbook (not another workbook, `[1]Lists`).
-                    Some(range) if !sh.starts_with('[') && others < MAX_OTHER_LISTS => {
-                        others += 1;
+                    Some(range) if !sh.starts_with('[') => {
                         if let Some((o, m)) = (lookup.range)(&sh, range) {
                             options = o;
                             more = m;

@@ -791,3 +791,82 @@ fn dropdown_other_workbook_kept() {
     let m = md(&d);
     assert!(m.contains("Dropdown B2:B9: from "), "{m}");
 }
+
+#[test]
+fn dropdown_range_scan_respects_cell_budget() {
+    let items: Vec<String> = (1..=100).map(|i| format!("Item {i}")).collect();
+    let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+    let mut o = marks();
+    o.limits.max_cells = 30;
+    let d = read_bytes(dropdown_book("Lists!$A$1:$A$100", &refs, "", "Lists"), &o).unwrap();
+    let v = validation(&d);
+    assert!(v["options"].as_array().unwrap().len() <= 30, "{v}");
+    assert!(
+        d.warnings.iter().any(|w| w.contains("dropdown")),
+        "{:?}",
+        d.warnings
+    );
+}
+
+#[test]
+fn many_sheets_share_one_list_cap() {
+    // 40 sheets each with a dropdown on its own range of one list sheet: the cap is per workbook.
+    let mut sheets = String::new();
+    let mut wb_rels = vec![rel("l", "worksheet", "worksheets/lists.xml")];
+    let mut parts: Vec<(String, String)> = Vec::new();
+    for i in 1..=40 {
+        sheets.push_str(&format!(r#"<sheet name="S{i}" r:id="s{i}"/>"#));
+        wb_rels.push(rel(
+            &format!("s{i}"),
+            "worksheet",
+            &format!("worksheets/s{i}.xml"),
+        ));
+        let rows = [
+            row(1, &[t("A1", "Task", None), t("B1", "Status", None)]),
+            row(2, &[t("A2", "Pay", None), t("B2", "Open", None)]),
+        ]
+        .concat();
+        parts.push((
+            format!("xl/worksheets/s{i}.xml"),
+            format!(
+                r#"<worksheet xmlns="{S}"><sheetData>{rows}</sheetData><dataValidations count="1"><dataValidation type="list" sqref="B2"><formula1>Lists!$A${i}:$A${i}</formula1></dataValidation></dataValidations></worksheet>"#
+            ),
+        ));
+    }
+    let lists: String = (1..=40)
+        .map(|i| row(i, &[t(&format!("A{i}"), &format!("v{i}"), None)]))
+        .collect();
+    let mut all: Vec<(&str, String)> = vec![
+        (
+            "_rels/.rels",
+            rels(&[rel("r1", "officeDocument", "xl/workbook.xml")]),
+        ),
+        (
+            "xl/workbook.xml",
+            format!(
+                r#"<workbook xmlns="{S}" xmlns:r="{R}"><sheets>{sheets}<sheet name="Lists" state="hidden" r:id="l"/></sheets></workbook>"#
+            ),
+        ),
+        ("xl/_rels/workbook.xml.rels", rels(&wb_rels)),
+        (
+            "xl/worksheets/lists.xml",
+            format!(r#"<worksheet xmlns="{S}"><sheetData>{lists}</sheetData></worksheet>"#),
+        ),
+    ];
+    for (n, c) in &parts {
+        all.push((n.as_str(), c.clone()));
+    }
+    let d = read_bytes(package(&all), &marks()).unwrap();
+    let j = json(&d);
+    let with_options = j["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["blocks"].as_array().unwrap().iter())
+        .filter(|b| {
+            b.get("validation")
+                .is_some_and(|v| v.get("options").is_some())
+        })
+        .count();
+    assert_eq!(with_options, 32);
+}

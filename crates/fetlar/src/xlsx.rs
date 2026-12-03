@@ -15,9 +15,11 @@ use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::Mutex;
 
 /// Workbooks whose sheets (and drawings) expand to at least this much are read a sheet per thread.
 #[cfg(feature = "parallel")]
@@ -51,6 +53,13 @@ pub struct Xlsx<'p> {
     /// Keep each cell's formula (`Options::formulas`).
     formulas: bool,
     /// Formula bytes kept so far in the workbook (all sheets), and whether any formula was left out.
+    /// Cells of the sheets that dropdown lists point to, each sheet read once for the whole workbook (by lower
+    /// case name; None: not a sheet of this workbook), the cells that reading may still take, the lists looked
+    /// up so far and whether a sheet was cut short.
+    list_cache: Mutex<HashMap<String, Option<Arc<ListCells>>>>,
+    list_cells_left: AtomicI64,
+    lists_looked: AtomicUsize,
+    lists_cut: AtomicBool,
     formula_bytes: AtomicU64,
     formulas_cut: AtomicBool,
     looks: marks::Styles,
@@ -60,6 +69,9 @@ pub struct Xlsx<'p> {
     sheet_parts: Vec<(String, String)>,
     defined: HashMap<String, String>,
 }
+
+/// The displayed values of a sheet's non-empty cells by (row, column), 0-based.
+type ListCells = BTreeMap<(i64, i64), String>;
 
 /// How a sheet's non-empty cells are counted against the workbook's cell limit.
 #[cfg_attr(not(feature = "parallel"), allow(dead_code))]
@@ -428,6 +440,12 @@ impl<'p> Xlsx<'p> {
             hidden,
             marks: false,
             formulas: false,
+            list_cache: Mutex::new(HashMap::new()),
+            list_cells_left: AtomicI64::new(
+                i64::try_from(pkg.limits.max_cells).unwrap_or(i64::MAX),
+            ),
+            lists_looked: AtomicUsize::new(0),
+            lists_cut: AtomicBool::new(false),
             formula_bytes: AtomicU64::new(0),
             formulas_cut: AtomicBool::new(false),
             looks: marks::Styles::default(),
@@ -1054,30 +1072,64 @@ impl<'p> Xlsx<'p> {
         Ok(out)
     }
 
-    /// The displayed values of a range on another sheet, row by row: the first 100 and how many more there are.
-    /// None when the workbook has no such sheet. The sheet is read again (it may not have been yet).
-    fn range_values(&self, sheet: &str, (r0, c0, r1, c1): (i64, i64, i64, i64)) -> marks::Listed {
-        let part = &self
-            .sheet_parts
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(sheet))?
-            .1;
-        if !self.pkg.has(part) || part.ends_with(".bin") {
-            return None;
+    /// The cells of a sheet that a dropdown list points to, read at most once per workbook. The read is charged to
+    /// a cell allowance of its own (the workbook's cell limit) and stops at the deadline; running out of cells
+    /// keeps what was read and says so (`lists_cut`). None when the workbook has no such sheet.
+    fn list_sheet(&self, sheet: &str) -> Option<Arc<ListCells>> {
+        let mut cache = self.list_cache.lock().ok()?;
+        if let Some(c) = cache.get(&sheet.to_lowercase()) {
+            return c.clone();
         }
-        let mut found: Vec<((i64, i64), String)> = Vec::new();
-        let mut sink = |o: CellOut| {
-            if (r0..=r1).contains(&o.row) && (c0..=c1).contains(&o.col) && has_text(&o.value) {
-                found.push(((o.row, o.col), o.value));
+        let found = (|| {
+            let part = &self
+                .sheet_parts
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(sheet))?
+                .1;
+            if !self.pkg.has(part) || part.ends_with(".bin") {
+                return None;
             }
-        };
-        let mut left = i64::MAX / 4;
-        self.sheet_with(part, sheet, &mut Budget::Left(&mut left), Some(&mut sink))
-            .ok()?;
-        found.sort_by_key(|(at, _)| *at);
-        let more = found.len().saturating_sub(marks::MAX_OTHER_OPTIONS);
-        found.truncate(marks::MAX_OTHER_OPTIONS);
-        Some((found.into_iter().map(|(_, v)| v).collect(), more))
+            let mut cells = ListCells::new();
+            let mut sink = |o: CellOut| {
+                if has_text(&o.value) {
+                    cells.insert((o.row, o.col), o.value);
+                }
+            };
+            let mut left = self.list_cells_left.load(Ordering::Relaxed);
+            let res = self.sheet_with(part, sheet, &mut Budget::Left(&mut left), Some(&mut sink));
+            self.list_cells_left.store(left, Ordering::Relaxed);
+            match res {
+                Ok((_, _, _, cut, _)) => {
+                    if cut {
+                        self.lists_cut.store(true, Ordering::Relaxed);
+                    }
+                }
+                Err(_) => return None,
+            }
+            Some(Arc::new(cells))
+        })();
+        cache.insert(sheet.to_lowercase(), found.clone());
+        found
+    }
+
+    /// The displayed values of a range on another sheet, row by row: the first 100 and how many more there are.
+    /// None when the workbook has no such sheet.
+    fn range_values(&self, sheet: &str, (r0, c0, r1, c1): (i64, i64, i64, i64)) -> marks::Listed {
+        let cells = self.list_sheet(sheet)?;
+        let mut values = Vec::new();
+        let mut more = 0usize;
+        // Only the rows of the range are walked; the first values are kept and the rest only counted.
+        for (&(_, c), v) in cells.range((r0, i64::MIN)..=(r1, i64::MAX)) {
+            if c < c0 || c > c1 {
+                continue;
+            }
+            if values.len() < marks::MAX_OTHER_OPTIONS {
+                values.push(v.clone());
+            } else {
+                more += 1;
+            }
+        }
+        Some((values, more))
     }
 
     /// What the sheet's formatting and annotations add (`Options::marks`): cell marks at their place in the rows,
@@ -1133,7 +1185,12 @@ impl<'p> Xlsx<'p> {
             found
                 .borrow_mut()
                 .entry((sheet.to_lowercase(), r))
-                .or_insert_with(|| self.range_values(sheet, r))
+                .or_insert_with(|| {
+                    // The cap is for the whole workbook, not for one sheet's lists.
+                    (self.lists_looked.fetch_add(1, Ordering::Relaxed) < marks::MAX_OTHER_LISTS)
+                        .then(|| self.range_values(sheet, r))
+                        .flatten()
+                })
                 .clone()
         };
         let mut lookup = marks::Lookup {
@@ -1351,6 +1408,12 @@ impl<'p> Xlsx<'p> {
         }
         let mut pages = Vec::new();
         let mut warnings = Vec::new();
+        if self.lists_cut.load(Ordering::Relaxed) {
+            warnings.push(
+                "Some dropdown lists on other sheets were not read in full: the cell limit was reached."
+                    .to_string(),
+            );
+        }
         if self.formulas_cut.load(Ordering::Relaxed) {
             warnings.push(
                 "Some formulas are not shown: the formula size limit was reached or a formula is longer than 8,192 characters."
