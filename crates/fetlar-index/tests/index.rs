@@ -237,6 +237,63 @@ fn spreadsheets_report_sheet_and_matching_row() {
     assert!(e.find("hidden").files.is_empty());
 }
 
+/// A workbook is read once for text and cell addresses, unless it has a hidden sheet (then the addresses are
+/// read the long way): either way the same sheets give the same hits, snippets and cells.
+#[test]
+fn cell_hits_are_the_same_with_and_without_the_one_pass_read() {
+    let rows: &[&[&str]] = &[
+        &["Item", "Cost", "Note"],
+        &["Laptops", "1200", "needle one"],
+        &["", "", ""],
+        &["Phones", "800", "needle two"],
+    ];
+    let e = Env::new();
+    put(
+        &e.docs,
+        "plain.xlsx",
+        xlsx(&[("Data", false, rows), ("Other", false, rows)]),
+    );
+    put(
+        &e.docs,
+        "withhidden.xlsx",
+        xlsx(&[
+            ("Data", false, rows),
+            ("Other", false, rows),
+            ("Gone", true, rows),
+        ]),
+    );
+    e.indexed();
+    for q in ["needle", "laptops", "800", "phones"] {
+        let r = e.find(q);
+        let by = |name: &str| {
+            r.files
+                .iter()
+                .find(|f| f.path.ends_with(name))
+                .map(|f| {
+                    f.hits
+                        .iter()
+                        .map(|h| {
+                            (
+                                h.location.clone(),
+                                h.snippet.clone(),
+                                h.highlights.clone(),
+                                h.cell.clone(),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        let (a, b) = (by("plain.xlsx"), by("withhidden.xlsx"));
+        assert!(!a.is_empty(), "{q}");
+        assert_eq!(a, b, "{q}");
+        assert!(a.iter().all(|h| h.3.is_some()), "{q}: cells have addresses");
+    }
+    let r = e.find("laptops");
+    let cell = r.files[0].hits[0].cell.as_ref().unwrap();
+    assert_eq!(cell.reference, "Data!A2");
+}
+
 #[test]
 fn hidden_content_is_indexed_only_when_asked() {
     let e = Env::new();

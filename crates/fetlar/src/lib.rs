@@ -49,6 +49,7 @@ pub use model::{
     Span, TextMark,
 };
 pub use normalize::Normalize;
+pub use pkg::unpacked_size;
 pub use render::MdTables;
 
 use pkg::{parse_xml, Package, P, S, W};
@@ -171,7 +172,28 @@ pub fn read_bytes_as(data: Vec<u8>, format: InputFormat, opts: &Options) -> Resu
     read_with_hint(data, Some(format), opts)
 }
 
+/// Like [`read_bytes_as`] (or [`read_bytes`] when `format` is `None`), but a PowerPoint file is read only
+/// for the slides numbered in `slides` (1-based, inclusive ranges); other kinds of file are read whole, so
+/// the caller still filters the pages. The slides that are read come out exactly as in a full read.
+pub fn read_bytes_pages(
+    data: Vec<u8>,
+    format: Option<InputFormat>,
+    opts: &Options,
+    slides: &[(usize, usize)],
+) -> Result<Document> {
+    read_with_pages(data, format, opts, Some(slides))
+}
+
 fn read_with_hint(data: Vec<u8>, hint: Option<InputFormat>, opts: &Options) -> Result<Document> {
+    read_with_pages(data, hint, opts, None)
+}
+
+fn read_with_pages(
+    data: Vec<u8>,
+    hint: Option<InputFormat>,
+    opts: &Options,
+    slides: Option<&[(usize, usize)]>,
+) -> Result<Document> {
     if data.starts_with(&xls::CFB_MAGIC) {
         // An OLE container: an Excel 97-2003 workbook is read, other legacy and protected files refused.
         return match xls::open(data, opts)? {
@@ -184,7 +206,7 @@ fn read_with_hint(data: Vec<u8>, hint: Option<InputFormat>, opts: &Options) -> R
         // A zip behind junk (which `Package::open` can recover) is tried as Office first, even when the
         // file name says CSV or HTML.
         if hint.is_some() && input::has_zip_signature(&data) {
-            if let Ok(doc) = read_office(data.clone(), opts) {
+            if let Ok(doc) = read_office(data.clone(), opts, slides) {
                 return Ok(doc);
             }
         }
@@ -192,7 +214,7 @@ fn read_with_hint(data: Vec<u8>, hint: Option<InputFormat>, opts: &Options) -> R
             return Ok(doc);
         }
     }
-    read_office(data, opts)
+    read_office(data, opts, slides)
 }
 
 /// Word main parts at least this large are read in pieces.
@@ -235,12 +257,41 @@ fn read_docx_cut(
     })
 }
 
-fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
-    read_office_cut_at(data, opts, CUT_MIN_BYTES)
+pub(crate) fn read_with_cells_inner(
+    data: Vec<u8>,
+    format: Option<InputFormat>,
+    opts: &Options,
+) -> Result<(Document, Option<Vec<cells::SheetCells>>)> {
+    if data.starts_with(b"PK") && !opts.marks {
+        let mut cells = None;
+        let doc = read_office_with(data, opts, None, Some(&mut cells), CUT_MIN_BYTES)?;
+        return Ok((doc, cells));
+    }
+    Ok((read_with_pages(data, format, opts, None)?, None))
+}
+
+fn read_office(
+    data: Vec<u8>,
+    opts: &Options,
+    slides: Option<&[(usize, usize)]>,
+) -> Result<Document> {
+    read_office_with(data, opts, slides, None, CUT_MIN_BYTES)
 }
 
 /// [`read_office`], with Word main parts of `cut_min` bytes or more read in pieces.
+#[cfg(test)]
 fn read_office_cut_at(data: Vec<u8>, opts: &Options, cut_min: usize) -> Result<Document> {
+    read_office_with(data, opts, None, None, cut_min)
+}
+
+/// `cells`, when given, is set to the cells of a workbook (see [`cells::read_with_cells`]).
+fn read_office_with(
+    data: Vec<u8>,
+    opts: &Options,
+    slides: Option<&[(usize, usize)]>,
+    cells: Option<&mut Option<Vec<cells::SheetCells>>>,
+    cut_min: usize,
+) -> Result<Document> {
     let pkg = Package::open(data, opts.limits, opts.deadline)?;
     let main = pkg
         .rel_of_type("", "officeDocument")?
@@ -287,16 +338,28 @@ fn read_office_cut_at(data: Vec<u8>, opts: &Options, cut_min: usize) -> Result<D
                 .with_diagrams(opts.diagrams)
                 .pages(&doc)?,
         ),
-        (P, "presentation") => (
-            DocKind::Pptx,
-            pptx::Pptx::new(&pkg, &main, &mut images, opts).pages(&doc)?,
-        ),
+        (P, "presentation") => (DocKind::Pptx, {
+            let p = pptx::Pptx::new(&pkg, &main, &mut images, opts);
+            match slides {
+                Some(r) => p.only_pages(r, opts),
+                None => p,
+            }
+            .pages(&doc)?
+        }),
         (S, "workbook") => {
-            let (pages, w) = xlsx::Xlsx::new(&pkg, &main, opts.parallel, opts.hidden)?
+            let mut x = xlsx::Xlsx::new(&pkg, &main, opts.parallel, opts.hidden)?
                 .with_marks(opts.marks)
                 .with_formulas(opts.formulas)
-                .with_diagrams(opts.diagrams)
-                .pages(&doc)?;
+                .with_diagrams(opts.diagrams);
+            let (pages, w) = match cells {
+                Some(out) => {
+                    x = x.with_cell_tee();
+                    let (pages, w, found) = x.pages_with_cells(&doc)?;
+                    *out = found;
+                    (pages, w)
+                }
+                None => x.pages(&doc)?,
+            };
             warnings = w;
             (DocKind::Xlsx, pages)
         }

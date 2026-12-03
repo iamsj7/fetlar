@@ -99,6 +99,16 @@ fn ascii_digit(n: u32) -> char {
 
 /// Everything except alef folding.
 fn prefold(word: &str) -> String {
+    if word.is_ascii() {
+        // Nothing to compose or fold: lowercase, and drop the thousands separator.
+        let mut s = String::with_capacity(word.len());
+        s.extend(
+            word.bytes()
+                .filter(|&b| b != b',')
+                .map(|b| b.to_ascii_lowercase() as char),
+        );
+        return s;
+    }
     let mut s = String::with_capacity(word.len());
     for c in word.nfc() {
         match c {
@@ -247,7 +257,7 @@ impl Default for FetlarTokenizer {
 
 pub struct FetlarTokens<'a> {
     text: &'a str,
-    chars: Vec<(usize, char)>,
+    /// Byte position in `text`.
     at: usize,
     token: &'a mut Token,
     position: usize,
@@ -261,7 +271,6 @@ impl Tokenizer for FetlarTokenizer {
         self.token.reset();
         FetlarTokens {
             text,
-            chars: text.char_indices().collect(),
             at: 0,
             token: &mut self.token,
             position: 0,
@@ -271,37 +280,49 @@ impl Tokenizer for FetlarTokenizer {
 }
 
 impl FetlarTokens<'_> {
-    fn char_at(&self, i: usize) -> Option<char> {
-        self.chars.get(i).map(|(_, c)| *c)
+    /// The character starting at byte `at`.
+    fn char_at(&self, at: usize) -> Option<char> {
+        self.text.get(at..)?.chars().next()
     }
 
-    /// Whether the character at `i` belongs to the word: a letter, digit or mark, or a separator between
-    /// two digits.
-    fn in_word(&self, i: usize) -> bool {
-        let Some(c) = self.char_at(i) else {
+    /// Whether the character at byte `at` belongs to the word: a letter, digit or mark, or a separator
+    /// between two digits.
+    fn in_word(&self, at: usize) -> bool {
+        let Some(c) = self.char_at(at) else {
             return false;
         };
         is_word_char(c)
             || (is_number_separator(c)
-                && i > 0
-                && self.char_at(i - 1).is_some_and(is_digit)
-                && self.char_at(i + 1).is_some_and(is_digit))
+                && self
+                    .text
+                    .get(..at)
+                    .and_then(|before| before.chars().next_back())
+                    .is_some_and(is_digit)
+                && self.char_at(at + c.len_utf8()).is_some_and(is_digit))
     }
 }
 
 impl TokenStream for FetlarTokens<'_> {
     fn advance(&mut self) -> bool {
         loop {
-            while self.at < self.chars.len() && !self.in_word(self.at) {
-                self.at += 1;
+            while let Some(c) = self.char_at(self.at) {
+                if self.in_word(self.at) {
+                    break;
+                }
+                self.at += c.len_utf8();
             }
-            let Some(&(start, _)) = self.chars.get(self.at) else {
+            let Some(first) = self.char_at(self.at) else {
                 return false;
             };
-            while self.in_word(self.at) {
-                self.at += 1;
+            let start = self.at;
+            let _ = first;
+            while let Some(c) = self.char_at(self.at) {
+                if !self.in_word(self.at) {
+                    break;
+                }
+                self.at += c.len_utf8();
             }
-            let end = self.chars.get(self.at).map_or(self.text.len(), |(i, _)| *i);
+            let end = self.at;
             let word = self.text.get(start..end).unwrap_or("");
             let norm = if self.stem {
                 normalize_word(word)
@@ -345,6 +366,72 @@ pub fn words(text: &str) -> Vec<String> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
+
+    /// The tokenizer as it was before it went lazy: all characters collected first.
+    fn reference_words(text: &str) -> Vec<(usize, usize, String)> {
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        let at = |i: usize| chars.get(i).map(|(_, c)| *c);
+        let in_word = |i: usize| {
+            let Some(c) = at(i) else { return false };
+            is_word_char(c)
+                || (is_number_separator(c)
+                    && i > 0
+                    && at(i - 1).is_some_and(is_digit)
+                    && at(i + 1).is_some_and(is_digit))
+        };
+        let mut out = Vec::new();
+        let mut i = 0;
+        loop {
+            while i < chars.len() && !in_word(i) {
+                i += 1;
+            }
+            let Some(&(start, _)) = chars.get(i) else {
+                break;
+            };
+            while in_word(i) {
+                i += 1;
+            }
+            let end = chars.get(i).map_or(text.len(), |(b, _)| *b);
+            let norm = normalize_word(&text[start..end]);
+            if !norm.is_empty() {
+                out.push((start, end, norm));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn lazy_tokens_are_the_collected_tokens() {
+        for text in [
+            "",
+            "Hello, World! 1,234.50 and 3-4 x/y 12:30",
+            "مُحَمَّد ذهب إلى المدرسة ٦٠٫٥ و ١٬٢٣٤",
+            "mix ascii 12,5 عربي 99 ، end.",
+            "emoji 😀 café naïve ÀÉÎ 3.14.15 ,1, .5. -",
+            "ـــ ً stray marks only ٰ",
+        ] {
+            let mut t = FetlarTokenizer::default();
+            let mut s = t.token_stream(text);
+            let mut got = Vec::new();
+            while s.advance() {
+                let k = s.token();
+                got.push((k.offset_from, k.offset_to, k.text.clone()));
+            }
+            assert_eq!(got, reference_words(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn ascii_prefold_is_the_general_prefold() {
+        for w in ["Hello", "1,234.50", "ABC,def", "x-y/z:1", "", "MiXeD123"] {
+            let slow: String = w
+                .nfc()
+                .filter(|&c| c != ',')
+                .flat_map(char::to_lowercase)
+                .collect();
+            assert_eq!(prefold(w), slow, "{w}");
+        }
+    }
 
     fn n(s: &str) -> String {
         normalize_word(s)

@@ -88,6 +88,8 @@ pub struct Pptx<'p> {
     /// Comments labelled so far in the file, and marks still allowed.
     comment_total: usize,
     mark_budget: Cell<usize>,
+    /// Slide numbers (1-based, inclusive ranges) the caller keeps; other slides are not read.
+    only: Option<&'p [(usize, usize)]>,
 }
 
 impl<'p> Pptx<'p> {
@@ -113,7 +115,39 @@ impl<'p> Pptx<'p> {
             authors: Authors::default(),
             comment_total: 0,
             mark_budget: Cell::new(pm::MAX_MARKS),
+            only: None,
         }
+    }
+
+    /// Read only the slides whose number is in one of `ranges`. The slides that are left out still mark the
+    /// layouts and masters they use as seen, so the slides that are read come out exactly as in a full read.
+    /// Has no effect when comments or marks (`Options::marks`) or listed pictures are on: those carry
+    /// state from slide to slide.
+    pub fn only_pages(mut self, ranges: &'p [(usize, usize)], opts: &crate::Options) -> Pptx<'p> {
+        if !opts.marks && !opts.images {
+            self.only = Some(ranges);
+        }
+        self
+    }
+
+    /// What a slide that is not read still leaves behind for the slides after it.
+    fn skip_slide(&mut self, part: &str) -> Result<()> {
+        let ssrc = self.pkg.text(part)?;
+        let sld = parse_xml(&ssrc)?;
+        if !self.hidden && matches!(sld.root_element().attribute("show"), Some("0" | "false")) {
+            return Ok(());
+        }
+        let layout = self.pkg.rel_of_type(part, "slideLayout")?;
+        let master = match &layout {
+            Some(l) => self.pkg.rel_of_type(l, "slideMaster")?,
+            None => None,
+        };
+        for src in [layout, master].into_iter().flatten() {
+            if self.pkg.has(&src) {
+                self.static_seen.insert(src);
+            }
+        }
+        Ok(())
     }
 
     /// [(type, idx, (x, y))] of a layout or master's placeholders.
@@ -679,6 +713,12 @@ impl<'p> Pptx<'p> {
             self.pkg.check_time()?;
             if !self.pkg.has(part) {
                 continue;
+            }
+            if let Some(ranges) = self.only {
+                if !ranges.iter().any(|&(a, b)| (a..=b).contains(&(n + 1))) {
+                    self.skip_slide(part)?;
+                    continue;
+                }
             }
             let ssrc = self.pkg.text(part)?;
             let sld = parse_xml(&ssrc)?;

@@ -142,7 +142,9 @@ pub struct UpdateOptions {
     pub hidden: bool,
     /// Stack of each reading thread; deeply nested documents recurse (default 128 MB).
     pub stack_bytes: usize,
-    /// File bytes held in memory by all reading threads at once (default 1 GB); more files wait their turn.
+    /// Bytes held in memory by all reading threads at once (default 256 MB): for an Office file its expanded
+    /// size (at least the file's own), for other files three times their size. More files wait their turn; a
+    /// file bigger than the whole budget runs alone.
     pub max_inflight_bytes: u64,
     /// Stop starting new files at this time: what was read is kept (committed and catalogued), and the
     /// files left are read by the next update. `None` (the default) reads everything.
@@ -157,7 +159,7 @@ impl Default for UpdateOptions {
             threads: 0,
             hidden: false,
             stack_bytes: 128 << 20,
-            max_inflight_bytes: 1 << 30,
+            max_inflight_bytes: 256 << 20,
             stop_at: None,
         }
     }
@@ -1037,8 +1039,12 @@ fn process(c: &Candidate, old: Option<&FileEntry>, ctx: &Ctx<'_>) -> Result<Outc
             ),
         );
     }
-    // Wait for memory: bytes read plus what the reader builds from them.
-    let _held = ctx.budget.acquire(c.size.saturating_mul(3));
+    // Wait for memory: an Office file is held as the XML it expands to; the rest as bytes read plus what the
+    // reader builds from them.
+    let _held = ctx.budget.acquire(match fetlar::unpacked_size(&c.path) {
+        Some(n) => n.max(c.size),
+        None => c.size.saturating_mul(3),
+    });
     let data = match std::fs::read(&c.path) {
         Ok(d) => d,
         Err(e) => return skip(String::new(), SkipReason::Unreadable, e.to_string()),
@@ -1070,22 +1076,34 @@ fn process(c: &Candidate, old: Option<&FileEntry>, ctx: &Ctx<'_>) -> Result<Outc
         deadline: Some(Instant::now() + opts.timeout),
         ..fetlar::Options::default()
     };
-    // A workbook is read a second time for its cell addresses. The text is read first, with the whole
-    // time limit to itself, so the second read can never make a workbook that reads in time a skipped one;
-    // the addresses get a share of the limit of their own, and a failure there only means no addresses.
+    // A workbook gives its cell addresses in the same pass as its text. Where that pass cannot say what the
+    // addresses would be (a hidden sheet left out, the cell limit near), they are read the long way, with a
+    // share of the time limit of their own, so that this can never make a workbook that reads in time a
+    // skipped one; a failure there only means no addresses.
     let for_cells = (c.kind == "xlsx").then(|| data.clone());
-    let read = match fetlar::InputFormat::from_path(&c.path) {
-        Some(fmt) => fetlar::read_bytes_as(data, fmt, &ropts),
-        None => fetlar::read_bytes(data, &ropts),
+    let format = fetlar::InputFormat::from_path(&c.path);
+    let (read, mut sheets) = if c.kind == "xlsx" {
+        match fetlar::cells::read_with_cells(data, format, &ropts) {
+            Ok((d, s)) => (Ok(d), s),
+            Err(e) => (Err(e), None),
+        }
+    } else {
+        let r = match format {
+            Some(fmt) => fetlar::read_bytes_as(data, fmt, &ropts),
+            None => fetlar::read_bytes(data, &ropts),
+        };
+        (r, None)
     };
     let cells_deadline = Instant::now() + cells_budget(opts.timeout);
-    let sheets = for_cells.and_then(|d| {
-        let o = fetlar::Options {
-            deadline: Some(cells_deadline),
-            ..ropts
-        };
-        fetlar::cells::read_cells(d, &o).ok()
-    });
+    if sheets.is_none() && read.is_ok() {
+        sheets = for_cells.and_then(|d| {
+            let o = fetlar::Options {
+                deadline: Some(cells_deadline),
+                ..ropts
+            };
+            fetlar::cells::read_cells(d, &o).ok()
+        });
+    }
     let doc = match read {
         Ok(d) => d,
         Err(e) => {

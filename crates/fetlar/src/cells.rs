@@ -41,6 +41,18 @@ pub fn column_letters(mut n: u32) -> String {
     s.iter().rev().collect()
 }
 
+/// Read a file as [`crate::read_bytes`] (or [`crate::read_bytes_as`] with a format) does and, for an
+/// `.xlsx` workbook, its cells as [`read_cells`] gives them from the same pass over the sheets. The cells are
+/// `None` for other files, and for a workbook where this pass cannot tell what `read_cells` would give (a
+/// hidden sheet left out, or the cell or formula limit near); the caller then calls [`read_cells`].
+pub fn read_with_cells(
+    data: Vec<u8>,
+    format: Option<crate::InputFormat>,
+    opts: &Options,
+) -> Result<(crate::Document, Option<Vec<SheetCells>>)> {
+    crate::read_with_cells_inner(data, format, opts)
+}
+
 /// Read the cells of an `.xlsx` workbook (every sheet, hidden ones flagged). Other files are refused.
 pub fn read_cells(data: Vec<u8>, opts: &Options) -> Result<Vec<SheetCells>> {
     if data.starts_with(b"\xD0\xCF\x11\xE0") {
