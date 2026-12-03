@@ -186,6 +186,33 @@ fn index_times(call_limit: Duration) -> (Duration, Duration) {
 }
 
 pub fn mcp_add_folder(args: &Value) -> Result<String, String> {
+    add_folder(args).map_err(memory_hint)
+}
+
+/// Opening the index or starting its threads under the server's address-space cap fails with a bare
+/// system error ("Resource temporarily unavailable", "Cannot allocate memory"); say what to change.
+fn memory_hint(e: String) -> String {
+    let low = e.to_lowercase();
+    if [
+        "resource temporarily unavailable",
+        "cannot allocate memory",
+        "out of memory",
+        "os error 11",
+        "os error 12",
+    ]
+    .iter()
+    .any(|s| low.contains(s))
+    {
+        format!(
+            "Indexing needs more memory than this server allows ({e}). Raise FETLAR_MCP_MAX_MEMORY_MB, or run \
+             `fetlar index update` in a terminal."
+        )
+    } else {
+        e
+    }
+}
+
+fn add_folder(args: &Value) -> Result<String, String> {
     let path = args
         .get("path")
         .and_then(Value::as_str)
@@ -255,6 +282,16 @@ pub fn mcp_add_folder(args: &Value) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn running_out_of_memory_says_which_setting_to_raise() {
+        let m = memory_hint("Resource temporarily unavailable (os error 11)".into());
+        assert!(
+            m.contains("FETLAR_MCP_MAX_MEMORY_MB") && m.contains("memory"),
+            "{m}"
+        );
+        assert_eq!(memory_hint("no such folder".into()), "no such folder");
+    }
 
     #[test]
     fn indexing_stops_a_margin_before_the_call_is_killed() {

@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --release --locked
+      - run: cargo test --release --locked --no-fail-fast
 
   lint:
     runs-on: ubuntu-latest
@@ -48,7 +48,7 @@ jobs:
         # RUSTUP_TOOLCHAIN overrides rust-toolchain.toml, which asks for stable.
         env:
           RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
-        run: cargo test --release --locked
+        run: cargo test --release --locked --no-fail-fast
 
   # Licences, RustSec advisories, banned and duplicate crates, sources (deny.toml).
   deny:

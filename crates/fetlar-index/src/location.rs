@@ -188,6 +188,8 @@ mod tests {
         );
     }
 
+    // Unix paths: on Windows `/data` is not absolute (no drive), so the rule cannot be shown there.
+    #[cfg(unix)]
     #[test]
     fn xdg_data_home_wins_on_linux_when_absolute() {
         let e = env(&[("HOME", "/h"), ("XDG_DATA_HOME", "/data")]);

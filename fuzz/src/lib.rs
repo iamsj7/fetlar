@@ -22,6 +22,8 @@ pub fn options() -> Options {
         // On, so the fuzzer also covers the slide-number and hidden-content paths.
         slide_numbers: true,
         hidden: true,
+        // On, so the fuzzer also covers colours, comments and tracked changes (--marks).
+        marks: true,
         deadline: None,
         // One thread: crashes reproduce on the fuzzer's thread.
         parallel: false,

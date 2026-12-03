@@ -8,6 +8,8 @@ Fetlar is open source again.
 - New: CONTRIBUTING.md (contributions under Apache-2.0 with a Developer Certificate of Origin sign-off), CODE_OF_CONDUCT.md, issue and pull request templates.
 - Fixed: `fetlar update` did not build on Windows (zip 9 returns entry names as a `Result`).
 - Rust 1.91 or newer is needed to build (notify-types 2.3); the fuzz lockfile is current again.
+- Fixed: on Windows, a folder path in the `\\?\` form with `..` in it is refused by `index_add_folder` and `fetlar index`, and is resolved before the allowed-folder check of `write_office_file` and `fill_office_template`.
+- Fixed: `index_add_folder` under a tight `FETLAR_MCP_MAX_MEMORY_MB` says to raise it instead of showing a bare system error.
 - No change to reading, writing or any output.
 
 ## 0.5.6 (2026-12-01)

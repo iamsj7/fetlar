@@ -109,7 +109,11 @@ fn home() -> Option<PathBuf> {
 
 /// A path as the person typed it, resolved: no `..`, it exists, it is a folder.
 fn resolve(path: &Path) -> Result<PathBuf> {
-    if path.components().any(|c| c == Component::ParentDir) {
+    // In a verbatim Windows path (`\\?\C:\...`) Rust reads `..` as a plain name, not `ParentDir`: refuse both.
+    if path
+        .components()
+        .any(|c| c == Component::ParentDir || c.as_os_str() == "..")
+    {
         return Err(Error::Usage(format!(
             "{} contains `..`; give the folder's full path",
             path.display()

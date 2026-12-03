@@ -616,15 +616,21 @@ fn outside(roots: &[PathBuf]) -> String {
     )
 }
 
-/// `.` and `..` resolved by text alone.
+/// `.` and `..` resolved by text alone. In a verbatim Windows path (`\\?\C:\...`) Rust reads `.` and `..` as
+/// plain names, while Windows still resolves them, so they are resolved here too.
 fn lexical(p: &Path) -> PathBuf {
+    use std::path::Component;
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
-            std::path::Component::ParentDir => {
+            Component::ParentDir => {
                 out.pop();
             }
-            std::path::Component::CurDir => {}
+            Component::Normal(n) if n == ".." => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            Component::Normal(n) if n == "." => {}
             other => out.push(other.as_os_str()),
         }
     }
@@ -1591,6 +1597,23 @@ fn csv_preview(bytes: &[u8], rows: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn dots_in_verbatim_windows_paths_are_resolved() {
+        assert_eq!(
+            lexical(Path::new(r"\\?\C:\root\..\..\Windows\x.docx")),
+            PathBuf::from(r"\\?\C:\Windows\x.docx")
+        );
+        assert!(!inside(
+            &lexical(Path::new(r"\\?\C:\root\..\other\x.docx")),
+            &[PathBuf::from(r"\\?\C:\root")]
+        ));
+        assert_eq!(
+            lexical(Path::new(r"\\?\C:\root\.\a.docx")),
+            PathBuf::from(r"\\?\C:\root\a.docx")
+        );
+    }
 
     #[test]
     fn base64_decodes() {
