@@ -386,7 +386,14 @@ pub(crate) fn markdown_into(
                     _ => s,
                 }
             }
-            Kind::Diagram => apply_cow(norm, &b.text).into_owned(),
+            // From the graph, not from `b.text`: the file's words are escaped, the symbols stay literal.
+            Kind::Diagram => match &b.diagram {
+                Some(d) => crate::diagram::render::lines_with(d, b.rtl, &|t| {
+                    esc(&one_line(&apply(norm, t)))
+                })
+                .join("\n"),
+                None => inline_md(b, norm),
+            },
             Kind::Note => inline_md(b, norm)
                 .split('\n')
                 .map(|l| format!("> {l}"))

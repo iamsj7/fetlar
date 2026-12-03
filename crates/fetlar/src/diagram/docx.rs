@@ -8,7 +8,7 @@ use super::drawingml::{
 use super::geom::{bbox_of, Rect, Xf};
 use super::resolve::{LineIn, ShapeIn};
 use crate::pkg::{A, MC, W};
-use crate::xml::{child, is, iter, kids, Node};
+use crate::xml::{child, is, iter_outside, kids, Node};
 
 const WPS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 const WPG: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
@@ -40,7 +40,11 @@ pub(crate) fn collect<'a, 'i>(
     let mut shapes = Vec::new();
     let mut lines = Vec::new();
     let mut bodies = Vec::new();
-    for gd in iter(el, A, "graphicData") {
+    // Only this drawing's own level: drawings inside a text box are read when that text box is.
+    for gd in iter_outside(el, A, "graphicData", (W, "txbxContent")) {
+        if shapes.len() + lines.len() > super::resolve::MAX_ITEMS {
+            break; // past the per-page cap the diagram is not built anyway
+        }
         walk(
             gd,
             &Xf::identity(),
@@ -82,7 +86,7 @@ fn walk<'a, 'i>(
         return;
     }
     for k in kids(node) {
-        if over_time() {
+        if over_time() || shapes.len() + lines.len() > super::resolve::MAX_ITEMS {
             return;
         }
         if is(k, MC, "AlternateContent") {

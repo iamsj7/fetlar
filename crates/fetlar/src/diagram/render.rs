@@ -9,20 +9,26 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 /// One line per step. Node ids are in reading order (right to left on right-to-left pages, as the reader
 /// that built the diagram numbered them), so ties are broken by id and the text is never mirrored.
-pub(crate) fn lines(d: &Diagram, _rtl: bool) -> Vec<String> {
+pub(crate) fn lines(d: &Diagram, rtl: bool) -> Vec<String> {
+    lines_with(d, rtl, &|t| t.to_string())
+}
+
+/// [`lines`] with `f` applied to every piece of the file's own text (node, label and lane titles), so that
+/// Markdown can escape them while the symbols and step numbers stay literal.
+pub(crate) fn lines_with(d: &Diagram, _rtl: bool, f: &dyn Fn(&str) -> String) -> Vec<String> {
     if d.kind == DiagramKind::Hierarchy {
-        if let Some(l) = hierarchy(d) {
+        if let Some(l) = hierarchy(d, f) {
             return l;
         }
     }
-    numbered(d)
+    numbered(d, f)
 }
 
-fn lane_suffix(d: &Diagram, n: &DNode) -> String {
+fn lane_suffix(d: &Diagram, n: &DNode, f: &dyn Fn(&str) -> String) -> String {
     n.lane
         .and_then(|l| d.lanes.iter().find(|x| x.id == l))
         .filter(|l| !l.title.is_empty())
-        .map(|l| format!(" \u{27e8}{}\u{27e9}", l.title))
+        .map(|l| format!(" \u{27e8}{}\u{27e9}", f(&l.title)))
         .unwrap_or_default()
 }
 
@@ -79,7 +85,7 @@ fn walk_order(d: &Diagram) -> Vec<u32> {
     order
 }
 
-fn numbered(d: &Diagram) -> Vec<String> {
+fn numbered(d: &Diagram, f: &dyn Fn(&str) -> String) -> Vec<String> {
     let order = walk_order(d);
     let number: HashMap<u32, usize> = order
         .iter()
@@ -94,7 +100,7 @@ fn numbered(d: &Diagram) -> Vec<String> {
             ""
         };
         match &e.label {
-            Some(l) => format!("{l}: {near}{to}"),
+            Some(l) => format!("{}: {near}{to}", f(l)),
             None => format!("{near}{to}"),
         }
     };
@@ -124,7 +130,7 @@ fn numbered(d: &Diagram) -> Vec<String> {
                 } else {
                     ""
                 },
-                n.text
+                f(&n.text)
             );
             let join = |v: &[(usize, String)]| {
                 v.iter()
@@ -138,14 +144,14 @@ fn numbered(d: &Diagram) -> Vec<String> {
             if !plain.is_empty() {
                 s.push_str(&format!(" \u{2014} {}", join(&plain)));
             }
-            s.push_str(&lane_suffix(d, n));
+            s.push_str(&lane_suffix(d, n, f));
             s
         })
         .collect()
 }
 
 /// A nested `- text` list; None when the graph is not a tree reachable from its roots.
-fn hierarchy(d: &Diagram) -> Option<Vec<String>> {
+fn hierarchy(d: &Diagram, f: &dyn Fn(&str) -> String) -> Option<Vec<String>> {
     let directed = d.edges.iter().all(|e| e.directed);
     let by_id: HashMap<u32, &DNode> = d.nodes.iter().map(|n| (n.id, n)).collect();
     let mut kids: HashMap<u32, Vec<(u32, &DEdge)>> = HashMap::new();
@@ -189,6 +195,7 @@ fn hierarchy(d: &Diagram) -> Option<Vec<String>> {
     let mut seen: HashSet<u32> = HashSet::new();
     struct Ctx<'a> {
         d: &'a Diagram,
+        f: &'a dyn Fn(&str) -> String,
         by_id: HashMap<u32, &'a DNode>,
         kids: HashMap<u32, Vec<(u32, &'a DEdge)>>,
     }
@@ -204,12 +211,12 @@ fn hierarchy(d: &Diagram) -> Option<Vec<String>> {
             return;
         }
         let Some(n) = c.by_id.get(&id) else { return };
-        let lead = label.map(|l| format!("{l}: ")).unwrap_or_default();
+        let lead = label.map(|l| format!("{}: ", (c.f)(l))).unwrap_or_default();
         out.push(format!(
             "{}- {lead}{}{}",
             "  ".repeat(depth),
-            n.text,
-            lane_suffix(c.d, n)
+            (c.f)(&n.text),
+            lane_suffix(c.d, n, c.f)
         ));
         let mut cs: Vec<(u32, &DEdge)> = c.kids.get(&id).cloned().unwrap_or_default();
         cs.sort_by_key(|x| x.0);
@@ -217,7 +224,7 @@ fn hierarchy(d: &Diagram) -> Option<Vec<String>> {
             go(k, depth + 1, e.label.as_deref(), c, seen, out);
         }
     }
-    let ctx = Ctx { d, by_id, kids };
+    let ctx = Ctx { d, f, by_id, kids };
     for r in roots {
         go(r, 0, None, &ctx, &mut seen, &mut out);
     }

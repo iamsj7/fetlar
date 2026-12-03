@@ -246,3 +246,32 @@ fn duplicate_shape_ids_do_not_drop_text_in_excel() {
     let text = md(&doc);
     assert!(text.contains("Stray words"), "{text}");
 }
+
+/// One level of a chain of drawings: a group of two boxes joined by a connector, the second box holding the
+/// next level in its text.
+fn nested_level(k: usize, depth: usize) -> String {
+    let inner = if k + 1 < depth {
+        format!("<w:p><w:r>{}</w:r></w:p>", nested_level(k + 1, depth))
+    } else {
+        "<w:p><w:r><w:t>Bottom</w:t></w:r></w:p>".to_string()
+    };
+    format!(
+        r#"<w:drawing><wp:inline><wp:docPr id="{k}" name="G"/><a:graphic><a:graphicData uri="{WPG}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4800000" cy="500000"/><a:chOff x="0" y="0"/><a:chExt cx="4800000" cy="500000"/></a:xfrm></wpg:grpSpPr><wps:wsp><wps:cNvPr id="2" name="A"/><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1200000" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>Level {k}</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp><wps:wsp><wps:cNvPr id="3" name="B"/><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="1800000" y="0"/><a:ext cx="1200000" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent>{inner}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp><wps:wsp><wps:cNvPr id="4" name="C"/><wps:cNvCnPr><a:stCxn id="2" idx="3"/><a:endCxn id="3" idx="1"/></wps:cNvCnPr><wps:spPr><a:xfrm><a:off x="1200000" y="250000"/><a:ext cx="600000" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln><a:tailEnd type="triangle"/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp></wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing>"#
+    )
+}
+
+#[test]
+fn nested_textbox_groups_parse_each_once() {
+    let depth = 40;
+    let body = format!(r#"<w:p {NS}><w:r>{}</w:r></w:p>"#, nested_level(0, depth));
+    let t = std::time::Instant::now();
+    let doc = read_bytes(docx(&body), &Options::default()).unwrap();
+    assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
+    let text = md(&doc);
+    assert!(text.contains("Level 0"));
+    assert_eq!(
+        text.matches("Level 1 ").count() + text.matches("Level 1\n").count(),
+        1,
+        "{text}"
+    );
+}

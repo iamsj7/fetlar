@@ -291,3 +291,51 @@ fn markdown_and_text_carry_the_lines_once() {
     assert!(md.contains("3. ◇ Over 10,000? → No: 4 · Yes: 5"), "{md}");
     assert_eq!(md.matches("CFO approves").count(), 1);
 }
+
+fn hostile() -> Block {
+    let d = diagram(
+        DiagramKind::Flow,
+        vec![
+            node(1, "<b>x</b> [a](b)", Role::Process),
+            node(2, "# 1. | <script>alert(1)</script>", Role::Decision),
+        ],
+        vec![edge(1, 2, Some("*<i>*"), Found::Glued)],
+    );
+    Block::diagram(diagram_lines(&d, false).join("\n"), false, d)
+}
+
+fn one_page(b: Block) -> Document {
+    Document {
+        kind: DocKind::Pptx,
+        pages: vec![Page {
+            number: 1,
+            title: None,
+            blocks: vec![b],
+        }],
+        warnings: vec![],
+    }
+}
+
+#[test]
+fn diagram_markdown_escapes_node_text() {
+    let md = one_page(hostile()).to_markdown(&fetlar::RenderOptions::default());
+    assert!(
+        md.contains(r"1. \<b\>x\</b\> \[a\](b) → \*\<i\>\*: 2"),
+        "{md}"
+    );
+    assert!(
+        !md.contains("<b>") && !md.contains("<script>") && !md.contains("[a]("),
+        "{md}"
+    );
+    assert!(md.contains("2. ◇ # 1. \\| \\<script\\>"), "{md}");
+    // Plain text is not escaped.
+    let txt = one_page(hostile()).to_text(&fetlar::RenderOptions::default());
+    assert!(txt.contains("<b>x</b> [a](b)"));
+}
+
+#[test]
+fn diagram_svg_escapes() {
+    let html = fetlar::preview::render(&one_page(hostile()), "t", 1_000_000).html;
+    assert!(html.contains("&lt;b&gt;x&lt;/b&gt;"), "{html}");
+    assert!(!html.contains("<script>") && !html.contains("<b>x"));
+}
