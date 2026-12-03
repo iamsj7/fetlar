@@ -597,6 +597,41 @@ Left out on purpose, because a reader of the document doesn't see them:
 Excel values come from the values Excel saved with the file. A formula that was never calculated has no
 saved value.
 
+### Diagrams
+
+Flowcharts and connector diagrams in PowerPoint, Word and Excel, and SmartArt, are read as steps and links
+instead of a pile of words. The file's own connectors give the links (a connector glued to two shapes is
+exact); a line that only touches or sits next to a shape is read by position. A line that cannot be tied to
+two shapes is counted in the JSON (`unresolved`) and never guessed.
+
+```text
+1. Invoice received → 2
+2. Check against PO → 3
+3. ◇ Over 10,000? → No: 4 · Yes: 5
+4. Manager approves → 6
+5. CFO approves → 6
+6. Pay invoice
+```
+
+Symbols and numbers only; no words are added to the file's own text, and each step's text appears once.
+
+| Symbol | Meaning |
+|---|---|
+| `n.` | step number (a walk from the start; ties are broken in reading order, right to left on right-to-left pages) |
+| `→ n` | link to step n; `Label: n` when the link has a label, such as Yes or No |
+| `— n` | a link without a direction |
+| `◇` | a decision |
+| `≈ n` | a link found by position, not stated by the file |
+| `⟨…⟩` | the swimlane a step sits in |
+
+A hierarchy (org chart) is a nested `-` list. Charts say what they are in JSON (`chart.chart_type`, stacking,
+axis titles, invisible helper series), and a Gantt chart (a stacked horizontal bar chart with an invisible
+first series of dates) is read as tasks with start, end and duration in the file's own date format.
+
+Diagrams are on by default. `--no-diagrams` gives the text as before 0.6.1; `--diagrams=strict` keeps only
+links the file states or that touch; `--diagrams=all` also keeps links found by position when unsure. The MCP
+tool takes `diagrams` (`on`, `strict`, `all`, `off`).
+
 ### JSON
 
 ```json
@@ -622,6 +657,7 @@ Block types:
 - `paragraph`;
 - `list_item`: has `level`, `ordered` and `label`;
 - `table` and `chart`: have `rows`, and a chart also has `title`. A table with merged cells also has `spans`, a list of `{"row", "col", "rowspan", "colspan"}` (0-based, `row` and `col` are the top-left cell of the merge, and every span covers more than one cell); the cells it covers are empty strings in `rows`. A table without merged cells has no `spans` key. Spans come from `<mergeCells>` (Excel), `MERGEDCELLS` (old `.xls`), `gridSpan` and `vMerge` (Word), `gridSpan`, `rowSpan`, `hMerge` and `vMerge` (PowerPoint) and `colspan` and `rowspan` (HTML);
+- `diagram`: a flowchart, connector diagram or SmartArt, with a `diagram` object (`kind`, `source`, `nodes`, `edges`, `lanes`, `unresolved`; see Diagrams). A chart block may also carry a `chart` object (`chart_type`, `stacked`, `axes`, `helper_series`, `timeline`). Tools should ignore block types and keys they do not know;
 - `note`: speaker notes;
 - `footnote`;
 - `header` and `footer`;

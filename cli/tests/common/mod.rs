@@ -97,3 +97,112 @@ pub fn stop(child: &mut std::process::Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+/// A one-slide deck holding the invoice approval flow: six boxes, a decision with Yes/No labels and six
+/// connectors glued to them.
+pub fn invoice_pptx() -> Vec<u8> {
+    use std::io::Write;
+    const P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
+    const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let sp = |id: u32, text: &str, x: i64, y: i64, prst: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="S{id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="2000000" cy="800000"/></a:xfrm><a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"#
+        )
+    };
+    let tb = |id: u32, text: &str, x: i64, y: i64| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="T{id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="400000" cy="250000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"#
+        )
+    };
+    let cxn = |id: u32, x: i64, y: i64, w: i64, h: i64, flip: &str, a: u32, b: u32| {
+        format!(
+            r#"<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{id}" name="C{id}"/><p:cNvCxnSpPr><a:stCxn id="{a}" idx="2"/><a:endCxn id="{b}" idx="0"/></p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm {flip}><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>"#
+        )
+    };
+    let title = r#"<p:sp><p:nvSpPr><p:cNvPr id="1" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="500000" y="100000"/><a:ext cx="8000000" cy="200000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>Invoice approval</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let body = [
+        title.to_string(),
+        sp(2, "Invoice received", 4_000_000, 1_000_000, "rect"),
+        sp(3, "Check against PO", 4_000_000, 2_100_000, "rect"),
+        sp(4, "Over 10,000?", 4_000_000, 3_200_000, "flowChartDecision"),
+        sp(5, "Manager approves", 1_500_000, 4_400_000, "rect"),
+        sp(6, "CFO approves", 6_500_000, 4_400_000, "rect"),
+        sp(7, "Pay invoice", 4_000_000, 5_700_000, "rect"),
+        tb(8, "No", 3_000_000, 3_875_000),
+        tb(9, "Yes", 6_350_000, 3_875_000),
+        cxn(10, 5_000_000, 1_800_000, 0, 300_000, "", 2, 3),
+        cxn(11, 5_000_000, 2_900_000, 0, 300_000, "", 3, 4),
+        cxn(
+            12,
+            2_500_000,
+            3_600_000,
+            1_500_000,
+            800_000,
+            r#"flipH="1""#,
+            4,
+            5,
+        ),
+        cxn(13, 6_000_000, 3_600_000, 1_500_000, 800_000, "", 4, 6),
+        cxn(14, 2_500_000, 5_200_000, 2_500_000, 500_000, "", 5, 7),
+        cxn(
+            15,
+            5_000_000,
+            5_200_000,
+            2_500_000,
+            500_000,
+            r#"flipH="1""#,
+            6,
+            7,
+        ),
+    ]
+    .concat();
+    let rels = |items: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{items}</Relationships>"#
+        )
+    };
+    let rt = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let parts = [
+        (
+            "[Content_Types].xml",
+            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#
+                .to_string(),
+        ),
+        (
+            "_rels/.rels",
+            rels(&format!(
+                r#"<Relationship Id="r1" Type="{rt}/officeDocument" Target="ppt/presentation.xml"/>"#
+            )),
+        ),
+        (
+            "ppt/presentation.xml",
+            format!(
+                r#"<p:presentation xmlns:p="{P}" xmlns:r="{R}"><p:sldIdLst><p:sldId id="256" r:id="r1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#
+            ),
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            rels(&format!(
+                r#"<Relationship Id="r1" Type="{rt}/slide" Target="slides/slide1.xml"/>"#
+            )),
+        ),
+        (
+            "ppt/slides/slide1.xml",
+            format!(
+                r#"<p:sld xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{R}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="0" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{body}</p:spTree></p:cSld></p:sld>"#
+            ),
+        ),
+    ];
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let o = zip::write::SimpleFileOptions::default();
+        for (name, content) in parts {
+            z.start_file(name, o).expect("zip entry");
+            z.write_all(content.as_bytes()).expect("zip write");
+        }
+        z.finish().expect("zip finish");
+    }
+    buf.into_inner()
+}

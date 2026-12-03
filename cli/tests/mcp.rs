@@ -277,3 +277,43 @@ fn a_server_stopped_with_sigterm_removes_its_kept_program() {
     assert!(!kept.exists(), "the kept program is left after SIGTERM");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn describe_counts_diagrams() {
+    let dir = common::TempDir::resolved(
+        std::env::temp_dir().join(format!("fetlar-mcp-diagram-{}", std::process::id())),
+    );
+    let file = dir.join("invoice.pptx");
+    std::fs::write(&file, common::invoice_pptx()).unwrap();
+    let mut s = Server::start(&[]);
+    let (err, text) = s.tool(
+        1,
+        "describe_office_file",
+        json!({"path": file.to_str().unwrap()}),
+    );
+    assert!(!err, "{text}");
+    assert!(text.contains("1 diagrams"), "{text}");
+    // Read as steps and links; "off" gives the scattered text.
+    let (err, text) = s.tool(
+        2,
+        "read_office_file",
+        json!({"path": file.to_str().unwrap()}),
+    );
+    assert!(!err, "{text}");
+    assert!(
+        text.contains("3. ◇ Over 10,000? → No: 4 · Yes: 5"),
+        "{text}"
+    );
+    let (_, off) = s.tool(
+        3,
+        "read_office_file",
+        json!({"path": file.to_str().unwrap(), "diagrams": "off"}),
+    );
+    assert!(!off.contains("→"), "{off}");
+    let (_, text) = s.tool(
+        4,
+        "describe_office_file",
+        json!({"path": file.to_str().unwrap()}),
+    );
+    assert!(text.contains("diagrams"));
+}

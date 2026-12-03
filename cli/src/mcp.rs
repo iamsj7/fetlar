@@ -34,7 +34,7 @@ const MAX_CHARS_CEILING: usize = 1_000_000;
 
 const INSTRUCTIONS: &str = "Fetlar reads and writes Word, Excel and CSV files, with Arabic and right-to-left text handled correctly.\n\n\
 READING (.docx .xlsx .xls .pptx and macro/template variants; also .csv .tsv .html, read into the same structure): exactly as their authors see them: headings, real list numbers, \
-tables with merged cells, numbers formatted as Excel shows them, footnotes, charts as data and speaker notes. Hidden text, \
+tables with merged cells, numbers formatted as Excel shows them, footnotes, charts as data and speaker notes. Flowcharts, connector diagrams and SmartArt come back as numbered steps with links (`→ n`; `◇` marks a decision, `≈` a link found by position); `diagrams: \"all\"` also keeps links found by position even when unsure. Hidden text, \
 hidden sheets, rows, columns and slides are left out unless `hidden` is true; deleted tracked changes and comments are left out too, unless `marks` is true: then highlights, text and cell colours (a status shown by a fill), bold, comments and notes, tracked insertions and deletions, dropdown lists, link targets and picture alt text are shown. Use `marks` when the user asks about colours, highlights, status, comments or edits. \
 For a large file, call describe_office_file first, then read_office_file with `pages` (sheets or slides) and follow `offset` \
 when the output says it was cut. Old Excel (.xls) is read; .doc and .ppt (not yet) and password-protected files are refused.\n\n\
@@ -808,6 +808,16 @@ pub(crate) fn describe(args: &Value, budget: &Budget) -> Result<String, String> 
         };
         let chars = one.to_markdown(&ro).chars().count();
         let tables = p.blocks.iter().filter(|b| b.is_table()).count();
+        let diagrams = p
+            .blocks
+            .iter()
+            .filter(|b| b.kind == fetlar::Kind::Diagram)
+            .count();
+        let diagrams = if diagrams > 0 {
+            format!(", {diagrams} diagrams")
+        } else {
+            String::new()
+        };
         let marked = if opts_marks {
             mark_summary(p)
         } else {
@@ -820,7 +830,7 @@ pub(crate) fn describe(args: &Value, budget: &Budget) -> Result<String, String> 
                 .map(|b| b.text.trim().chars().take(80).collect())
         });
         s.push_str(&format!(
-            "- {unit} {}: {} ({} tables, {} chars{marked})\n",
+            "- {unit} {}: {} ({} tables{diagrams}, {} chars{marked})\n",
             p.number,
             title.unwrap_or_else(|| "(untitled)".into()),
             tables,
