@@ -261,3 +261,23 @@ fn expanded_size_limit_applies_to_the_stream() {
     let err = read_bytes(bytes("basic.xls"), &o).unwrap_err();
     assert!(matches!(err, Error::TooLarge(_)), "{err}");
 }
+
+#[test]
+fn cell_addresses_are_read_from_an_xls_workbook() {
+    let sheets = fetlar::cells::read_cells(bytes("basic.xls"), &Options::default()).unwrap();
+    assert_eq!(sheets.len(), 1, "hidden sheets are left out");
+    assert_eq!(sheets[0].name, "Sales");
+    let at = |a: &str| {
+        sheets[0]
+            .cells
+            .iter()
+            .find(|c| c.address() == a)
+            .map(|c| c.value.as_str())
+    };
+    assert_eq!(at("A1"), Some("Item"));
+    assert_eq!(at("B2"), Some("1,234,567.89"));
+    assert_eq!(at("E4"), Some("12/03/2024"));
+    // Rows and columns come in order, left to right.
+    let pos: Vec<_> = sheets[0].cells.iter().map(|c| (c.row, c.col)).collect();
+    assert!(pos.windows(2).all(|w| w[0] < w[1]));
+}

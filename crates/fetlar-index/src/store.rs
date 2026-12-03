@@ -1080,7 +1080,7 @@ fn process(c: &Candidate, old: Option<&FileEntry>, ctx: &Ctx<'_>) -> Result<Outc
     // addresses would be (a hidden sheet left out, the cell limit near), they are read the long way, with a
     // share of the time limit of their own, so that this can never make a workbook that reads in time a
     // skipped one; a failure there only means no addresses.
-    let for_cells = (c.kind == "xlsx").then(|| data.clone());
+    let for_cells = matches!(c.kind, "xlsx" | "xls").then(|| data.clone());
     let format = fetlar::InputFormat::from_path(&c.path);
     let (read, mut sheets) = if c.kind == "xlsx" {
         match fetlar::cells::read_with_cells(data, format, &ropts) {

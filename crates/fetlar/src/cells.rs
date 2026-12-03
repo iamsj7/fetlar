@@ -53,10 +53,15 @@ pub fn read_with_cells(
     crate::read_with_cells_inner(data, format, opts)
 }
 
-/// Read the cells of an `.xlsx` workbook (every sheet, hidden ones flagged). Other files are refused.
+/// Read the cells of an `.xlsx` or old `.xls` workbook (every sheet, hidden ones flagged). Other files are
+/// refused.
 pub fn read_cells(data: Vec<u8>, opts: &Options) -> Result<Vec<SheetCells>> {
     if data.starts_with(b"\xD0\xCF\x11\xE0") {
-        return Err(invalid("Cell addresses are only read from .xlsx files"));
+        let grids = match crate::xls::open(data, opts)? {
+            crate::xls::Container::Workbook(stream) => crate::xls::grids(&stream, opts)?,
+            crate::xls::Container::Refused(why) => return Err(invalid(why)),
+        };
+        return Ok(sheet_cells(grids));
     }
     let pkg = Package::open(data, opts.limits, opts.deadline)?;
     let main = pkg
@@ -77,7 +82,11 @@ pub fn read_cells(data: Vec<u8>, opts: &Options) -> Result<Vec<SheetCells>> {
     if pkg.expired() {
         return Err(timeout());
     }
-    Ok(grids
+    Ok(sheet_cells(grids))
+}
+
+fn sheet_cells(grids: Vec<crate::xlsx::SheetGrid>) -> Vec<SheetCells> {
+    grids
         .into_iter()
         .map(|g| SheetCells {
             hidden: g.state != crate::xlsx::SheetState::Visible,
@@ -92,7 +101,7 @@ pub fn read_cells(data: Vec<u8>, opts: &Options) -> Result<Vec<SheetCells>> {
                 })
                 .collect(),
         })
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]

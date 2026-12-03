@@ -1493,3 +1493,19 @@ fn identical_rows_each_get_their_own_cell() {
         .unwrap();
     assert_eq!(hid.hits[0].cell.as_ref().unwrap().reference, "Hid!A3");
 }
+
+#[test]
+fn an_old_xls_hit_says_which_cell_matched() {
+    let e = Env::new();
+    put(
+        &e.docs,
+        "budget.xls",
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/budget.xls")).unwrap(),
+    );
+    e.indexed();
+    let r = e.find("zebrafish");
+    let hit = &r.files[0].hits[0];
+    assert_eq!(hit.location, "Sheet: Budget");
+    let cell = hit.cell.as_ref().expect("an .xls hit has a cell");
+    assert_eq!(cell.reference, "Budget!C14");
+}
