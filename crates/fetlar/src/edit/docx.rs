@@ -3,7 +3,8 @@
 
 use super::runs::{self, Piece, RunText};
 use super::xmlx::{
-    check_text, close_tag, esc_attr, esc_text, is, open_tag, prefix_of, raw, slice, splice, text_of,
+    check_text, child, close_tag, esc_attr, esc_text, is, open_tag, prefix_of, raw, slice, splice,
+    text_of,
 };
 use super::{places, Applied, Ctx, Edit};
 use crate::error::{invalid, Result};
@@ -443,7 +444,22 @@ pub(super) fn apply(ctx: &mut Ctx, edits: &[Edit]) -> Result<()> {
                 }
                 replace(ctx, &parts, n, find, with, *expect)?;
             }
-            _ => return Err(invalid(format!("Edit {n}: not supported yet"))),
+            Edit::InsertParagraphAfter { find, text } => {
+                insert_paragraph(ctx, &parts, n, find, text)?;
+            }
+            Edit::DeleteParagraph { find } => delete_paragraph(ctx, &parts, n, find)?,
+            Edit::InsertRowAfter { find, cells } => insert_row(ctx, &parts, n, find, cells)?,
+            Edit::Comment { find, text } => comment(ctx, &parts, &main, n, find, text)?,
+            Edit::AcceptChanges | Edit::RejectChanges => {
+                let accept = matches!(e, Edit::AcceptChanges);
+                let count = resolve(ctx, &parts, accept)?;
+                ctx.applied.push(Applied {
+                    edit: n,
+                    location: "the whole document".into(),
+                    count,
+                });
+            }
+            Edit::Set { .. } => return Err(invalid(format!("Edit {n}: not a Word edit"))),
         }
     }
     Ok(())
@@ -637,4 +653,933 @@ fn short(s: &str) -> String {
     } else {
         t
     }
+}
+
+// ---- Paragraphs, rows, comments ----
+
+/// Where `find` is: every paragraph of every part that holds it, as (part index, paragraph index).
+fn paragraph_hits(ctx: &mut Ctx, parts: &[WPart], find: &str) -> Result<Vec<(usize, usize)>> {
+    let mut hits = Vec::new();
+    for (pi, part) in parts.iter().enumerate() {
+        let text = ctx.text(&part.name)?;
+        let doc = parse_xml(&text)?;
+        for (idx, p) in paragraphs(&doc).iter().enumerate() {
+            if idx % 64 == 0 {
+                ctx.tick()?;
+            }
+            if paragraph_has(&text, *p, find) {
+                hits.push((pi, idx));
+            }
+        }
+    }
+    Ok(hits)
+}
+
+fn describe(parts: &[WPart], hits: &[(usize, usize)]) -> String {
+    let mut v = Vec::new();
+    for (pi, idx) in hits.iter().take(5) {
+        if let Some(p) = parts.get(*pi) {
+            v.push(format!("{} {}", p.label, idx + 1));
+        }
+    }
+    let more = hits.len().saturating_sub(5);
+    if more > 0 {
+        format!("{} and {more} more", v.join(", "))
+    } else {
+        v.join(", ")
+    }
+}
+
+/// The one paragraph that holds `find`.
+fn unique_paragraph(
+    ctx: &mut Ctx,
+    parts: &[WPart],
+    n: usize,
+    find: &str,
+) -> Result<(usize, usize)> {
+    let hits = paragraph_hits(ctx, parts, find)?;
+    match hits.as_slice() {
+        [] => Err(invalid(format!(
+            "Edit {n}: no paragraph contains \"{}\"",
+            short(find)
+        ))),
+        [one] => Ok(*one),
+        many => Err(invalid(format!(
+            "Edit {n}: \"{}\" is in {} paragraphs ({}); use more of the sentence so that it names one",
+            short(find),
+            many.len(),
+            describe(parts, many)
+        ))),
+    }
+}
+
+const MARK_NAMES: [&str; 4] = ["ins", "del", "moveFrom", "moveTo"];
+
+/// A paragraph's properties for a new or deleted paragraph: its own, with `mark` (a tracked insertion or
+/// deletion of the paragraph mark) added. For a new paragraph (`fresh`) what belongs to the old place (a
+/// section break, a property change, an old mark) is left out.
+fn para_props(src: &str, ppr: Option<Node>, px: &str, mark: Option<&str>, fresh: bool) -> String {
+    let mark = mark.unwrap_or("");
+    let Some(ppr) = ppr.filter(|p| p.has_children()) else {
+        return if mark.is_empty() {
+            String::new()
+        } else {
+            format!("<{px}pPr><{px}rPr>{mark}</{px}rPr></{px}pPr>")
+        };
+    };
+    let mut out = String::from(open_tag(src, &ppr));
+    let mut had_rpr = false;
+    for c in ppr.children() {
+        if !c.is_element() {
+            out.push_str(raw(src, &c));
+            continue;
+        }
+        let name = local(&c);
+        let ours = c.tag_name().namespace() == Some(W);
+        if ours && fresh && matches!(name, "sectPr" | "pPrChange") {
+            continue;
+        }
+        if ours && name == "rPr" {
+            had_rpr = true;
+            let mut r = String::from(open_tag(src, &c));
+            if !c.has_children() {
+                out.push_str(&format!("<{px}rPr>{mark}</{px}rPr>"));
+                continue;
+            }
+            let mut put = mark.is_empty();
+            for k in c.children() {
+                let kname = local(&k);
+                let is_mark = k.is_element()
+                    && k.tag_name().namespace() == Some(W)
+                    && (MARK_NAMES.contains(&kname) || kname == "rPrChange");
+                if fresh && is_mark {
+                    continue;
+                }
+                if !put && !(is_mark && kname == "ins") {
+                    r.push_str(mark);
+                    put = true;
+                }
+                r.push_str(raw(src, &k));
+            }
+            if !put {
+                r.push_str(mark);
+            }
+            r.push_str(close_tag(src, &c));
+            out.push_str(&r);
+        } else {
+            out.push_str(raw(src, &c));
+        }
+    }
+    if !had_rpr && !mark.is_empty() {
+        out.push_str(&format!("<{px}rPr>{mark}</{px}rPr>"));
+    }
+    out.push_str(close_tag(src, &ppr));
+    out
+}
+
+fn insert_paragraph(
+    ctx: &mut Ctx,
+    parts: &[WPart],
+    n: usize,
+    find: &str,
+    text: &str,
+) -> Result<()> {
+    check_text(text, &format!("Edit {n}: the new paragraph"))?;
+    let (pi, idx) = unique_paragraph(ctx, parts, n, find)?;
+    let Some(part) = parts.get(pi) else {
+        return Ok(());
+    };
+    let src = ctx.text(&part.name)?;
+    let doc = parse_xml(&src)?;
+    let px = prefix_of(&doc.root_element(), W);
+    let paras = paragraphs(&doc);
+    let p = *paras
+        .get(idx)
+        .ok_or_else(|| invalid("The paragraph moved while editing"))?;
+    let items = scan(&src, p);
+    let rpr = items.iter().find_map(|i| match i {
+        Item::Leaf(l) => Some(l.rpr),
+        Item::Barrier => None,
+    });
+    let rpr = rpr.flatten();
+    let author = ctx.opts.author.clone();
+    let date = ctx.date.clone();
+    let m = Marks {
+        px: &px,
+        author: &author,
+        date: &date,
+    };
+    let ppr = child(&p, W, "pPr");
+    let mut run = if text.is_empty() {
+        String::new()
+    } else {
+        new_run(&px, rpr, text)
+    };
+    let props;
+    if ctx.opts.track {
+        let id = ctx.fresh_id();
+        props = para_props(&src, ppr, &px, Some(&m.tag("ins", id)), true);
+        if !run.is_empty() {
+            let id = ctx.fresh_id();
+            run = m.wrap("ins", id, &run);
+        }
+    } else {
+        props = para_props(&src, ppr, &px, None, true);
+    }
+    let xml = format!("<{px}p>{props}{run}</{px}p>");
+    let at = p.range().end;
+    let out = splice(&src, vec![(at..at, xml)]);
+    ctx.put(&part.name, out)?;
+    ctx.applied.push(Applied {
+        edit: n,
+        location: format!("after {} {}", part.label, idx + 1),
+        count: 1,
+    });
+    Ok(())
+}
+
+fn rename_el(raw_el: &str, px: &str, from: &str, to: &str) -> String {
+    let open = format!("<{px}{from}");
+    let close = format!("</{px}{from}>");
+    let mut s = match raw_el.strip_prefix(&open) {
+        Some(rest) => format!("<{px}{to}{rest}"),
+        None => return raw_el.to_string(),
+    };
+    if let Some(stripped) = s.strip_suffix(&close) {
+        s = format!("{stripped}</{px}{to}>");
+    }
+    s
+}
+
+/// A run as a tracked deletion: its text becomes deleted text.
+fn deleted_run(src: &str, r: Node, px: &str, m: &Marks, id: u32) -> String {
+    if !r.has_children() {
+        return m.wrap("del", id, raw(src, &r));
+    }
+    let mut inner = String::from(open_tag(src, &r));
+    for c in r.children() {
+        let s = raw(src, &c);
+        if is(&c, W, "t") {
+            inner.push_str(&rename_el(s, px, "t", "delText"));
+        } else if is(&c, W, "instrText") {
+            inner.push_str(&rename_el(s, px, "instrText", "delInstrText"));
+        } else {
+            inner.push_str(s);
+        }
+    }
+    inner.push_str(close_tag(src, &r));
+    m.wrap("del", id, &inner)
+}
+
+/// The content of a paragraph (or a container in it) with every run a tracked deletion; `skip` is left out.
+fn delete_content(
+    ctx: &mut Ctx,
+    src: &str,
+    n: Node,
+    px: &str,
+    m: &Marks,
+    skip: Option<NodeId>,
+) -> String {
+    let mut o = String::new();
+    for c in n.children() {
+        if skip == Some(c.id()) {
+            continue;
+        }
+        if !c.is_element() || c.tag_name().namespace() != Some(W) {
+            o.push_str(raw(src, &c));
+            continue;
+        }
+        let name = local(&c);
+        if name == "r" {
+            let id = ctx.fresh_id();
+            o.push_str(&deleted_run(src, c, px, m, id));
+        } else if (CONTAINERS.contains(&name) || name == "sdt" || name == "sdtContent")
+            && c.has_children()
+        {
+            o.push_str(open_tag(src, &c));
+            o.push_str(&delete_content(ctx, src, c, px, m, None));
+            o.push_str(close_tag(src, &c));
+        } else {
+            o.push_str(raw(src, &c));
+        }
+    }
+    o
+}
+
+fn delete_paragraph(ctx: &mut Ctx, parts: &[WPart], n: usize, find: &str) -> Result<()> {
+    let (pi, idx) = unique_paragraph(ctx, parts, n, find)?;
+    let Some(part) = parts.get(pi) else {
+        return Ok(());
+    };
+    let src = ctx.text(&part.name)?;
+    let doc = parse_xml(&src)?;
+    let px = prefix_of(&doc.root_element(), W);
+    let paras = paragraphs(&doc);
+    let p = *paras
+        .get(idx)
+        .ok_or_else(|| invalid("The paragraph moved while editing"))?;
+    let range = p.range();
+    let xml = if ctx.opts.track {
+        let author = ctx.opts.author.clone();
+        let date = ctx.date.clone();
+        let m = Marks {
+            px: &px,
+            author: &author,
+            date: &date,
+        };
+        let id = ctx.fresh_id();
+        let ppr = child(&p, W, "pPr");
+        let mut x = String::from(open_tag(&src, &p));
+        x.push_str(&para_props(&src, ppr, &px, Some(&m.tag("del", id)), false));
+        x.push_str(&delete_content(ctx, &src, p, &px, &m, ppr.map(|q| q.id())));
+        x.push_str(close_tag(&src, &p));
+        x
+    } else {
+        if let Some(parent) = p.parent() {
+            let siblings = parent.children().filter(|c| is(c, W, "p")).count();
+            if is(&parent, W, "tc") && siblings == 1 {
+                return Err(invalid(format!(
+                    "Edit {n}: the paragraph is the only one in its table cell, and a cell needs a paragraph; edit its text instead"
+                )));
+            }
+        }
+        String::new()
+    };
+    let out = splice(&src, vec![(range, xml)]);
+    ctx.put(&part.name, out)?;
+    ctx.applied.push(Applied {
+        edit: n,
+        location: format!("{} {}", part.label, idx + 1),
+        count: 1,
+    });
+    Ok(())
+}
+
+/// The one table row that holds `find`: (part index, the row's index among the part's rows).
+fn unique_row(ctx: &mut Ctx, parts: &[WPart], n: usize, find: &str) -> Result<(usize, usize)> {
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    for (pi, part) in parts.iter().enumerate() {
+        let text = ctx.text(&part.name)?;
+        let doc = parse_xml(&text)?;
+        let rows: Vec<Node> = doc
+            .descendants()
+            .filter(|r| is(r, W, "tr"))
+            .filter(|r| !r.ancestors().any(|a| is(&a, MC, "Fallback")))
+            .collect();
+        let mut seen: HashSet<NodeId> = HashSet::new();
+        for (k, p) in paragraphs(&doc).iter().enumerate() {
+            if k % 64 == 0 {
+                ctx.tick()?;
+            }
+            if let Some(tr) = p.ancestors().find(|a| is(a, W, "tr")) {
+                if !seen.contains(&tr.id()) && paragraph_has(&text, *p, find) {
+                    seen.insert(tr.id());
+                }
+            }
+        }
+        for (ri, r) in rows.iter().enumerate() {
+            if seen.contains(&r.id()) {
+                found.push((pi, ri));
+            }
+        }
+    }
+    match found.as_slice() {
+        [] => Err(invalid(format!(
+            "Edit {n}: no table row contains \"{}\"",
+            short(find)
+        ))),
+        [one] => Ok(*one),
+        many => Err(invalid(format!(
+            "Edit {n}: \"{}\" is in {} table rows; use more of the text so that it names one row",
+            short(find),
+            many.len()
+        ))),
+    }
+}
+
+fn insert_row(
+    ctx: &mut Ctx,
+    parts: &[WPart],
+    n: usize,
+    find: &str,
+    cells: &[String],
+) -> Result<()> {
+    for c in cells {
+        check_text(c, &format!("Edit {n}: a cell"))?;
+    }
+    let (pi, ri) = unique_row(ctx, parts, n, find)?;
+    let Some(part) = parts.get(pi) else {
+        return Ok(());
+    };
+    let src = ctx.text(&part.name)?;
+    let doc = parse_xml(&src)?;
+    let px = prefix_of(&doc.root_element(), W);
+    let tr = doc
+        .descendants()
+        .filter(|r| is(r, W, "tr"))
+        .filter(|r| !r.ancestors().any(|a| is(&a, MC, "Fallback")))
+        .nth(ri)
+        .ok_or_else(|| invalid("The row moved while editing"))?;
+    let tcs: Vec<Node> = tr.children().filter(|c| is(c, W, "tc")).collect();
+    if tcs.len() != cells.len() {
+        return Err(invalid(format!(
+            "Edit {n}: the row has {} cells but {} were given",
+            tcs.len(),
+            cells.len()
+        )));
+    }
+    let author = ctx.opts.author.clone();
+    let date = ctx.date.clone();
+    let m = Marks {
+        px: &px,
+        author: &author,
+        date: &date,
+    };
+    let track = ctx.opts.track;
+    let mut x = format!("<{px}tr>");
+    if let Some(ex) = child(&tr, W, "tblPrEx") {
+        x.push_str(raw(&src, &ex));
+    }
+    // The row's properties, with the tracked insertion of the row added.
+    let row_mark = if track {
+        let id = ctx.fresh_id();
+        m.tag("ins", id)
+    } else {
+        String::new()
+    };
+    match child(&tr, W, "trPr") {
+        Some(pr) if pr.has_children() => {
+            x.push_str(open_tag(&src, &pr));
+            for k in pr.children() {
+                let drop = k.is_element()
+                    && k.tag_name().namespace() == Some(W)
+                    && matches!(local(&k), "ins" | "del" | "trPrChange");
+                if !drop {
+                    x.push_str(raw(&src, &k));
+                }
+            }
+            x.push_str(&row_mark);
+            x.push_str(close_tag(&src, &pr));
+        }
+        _ => {
+            if !row_mark.is_empty() {
+                x.push_str(&format!("<{px}trPr>{row_mark}</{px}trPr>"));
+            }
+        }
+    }
+    for (tc, text) in tcs.iter().zip(cells) {
+        x.push_str(&format!("<{px}tc>"));
+        if let Some(pr) = child(tc, W, "tcPr") {
+            if pr.has_children() {
+                x.push_str(open_tag(&src, &pr));
+                for k in pr.children() {
+                    let drop = k.is_element()
+                        && k.tag_name().namespace() == Some(W)
+                        && matches!(
+                            local(&k),
+                            "vMerge" | "cellIns" | "cellDel" | "cellMerge" | "tcPrChange"
+                        );
+                    if !drop {
+                        x.push_str(raw(&src, &k));
+                    }
+                }
+                x.push_str(close_tag(&src, &pr));
+            } else {
+                x.push_str(raw(&src, &pr));
+            }
+        }
+        let first_p = child(tc, W, "p");
+        let ppr = first_p.and_then(|p| child(&p, W, "pPr"));
+        let rpr = first_p.and_then(|p| {
+            scan(&src, p).into_iter().find_map(|i| match i {
+                Item::Leaf(l) => Some(l.rpr),
+                Item::Barrier => None,
+            })
+        });
+        let rpr = rpr.flatten();
+        let mark = if track {
+            let id = ctx.fresh_id();
+            Some(m.tag("ins", id))
+        } else {
+            None
+        };
+        x.push_str(&format!(
+            "<{px}p>{}",
+            para_props(&src, ppr, &px, mark.as_deref(), true)
+        ));
+        if !text.is_empty() {
+            let run = new_run(&px, rpr, text);
+            if track {
+                let id = ctx.fresh_id();
+                x.push_str(&m.wrap("ins", id, &run));
+            } else {
+                x.push_str(&run);
+            }
+        }
+        x.push_str(&format!("</{px}p></{px}tc>"));
+    }
+    x.push_str(&format!("</{px}tr>"));
+    let at = tr.range().end;
+    let out = splice(&src, vec![(at..at, x)]);
+    ctx.put(&part.name, out)?;
+    ctx.applied.push(Applied {
+        edit: n,
+        location: format!("after table row {}", ri + 1),
+        count: 1,
+    });
+    Ok(())
+}
+
+// ---- Comments ----
+
+fn initials(author: &str) -> String {
+    let s: String = author
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(3)
+        .collect();
+    if s.is_empty() {
+        "F".into()
+    } else {
+        s
+    }
+}
+
+fn rels_name(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((d, f)) => format!("{d}/_rels/{f}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+fn insert_before_close(src: &str, close: &str, add: &str) -> Result<String> {
+    if let Some(at) = src.rfind(close) {
+        return Ok(format!(
+            "{}{add}{}",
+            slice(src, 0..at),
+            slice(src, at..src.len())
+        ));
+    }
+    // An empty root element written as `<Types .../>`.
+    let t = src.trim_end();
+    match t.strip_suffix("/>") {
+        Some(head) => Ok(format!("{head}>{add}{close}")),
+        None => Err(invalid("A part of the file is cut off")),
+    }
+}
+
+/// Add the comment's text to `comments.xml`, which is made (with its relationship and content type) when
+/// the file has none.
+fn add_comment_part(ctx: &mut Ctx, main: &str, id: u32, text: &str) -> Result<()> {
+    let author = ctx.opts.author.clone();
+    let date = ctx.date.clone();
+    let existing = ctx.pkg.rel_of_type(main, "comments")?;
+    let body_of = |px: &str| {
+        format!(
+            "<{px}comment {px}id=\"{id}\" {px}author=\"{}\" {px}date=\"{}\" {px}initials=\"{}\"><{px}p><{px}r><{px}annotationRef/></{px}r><{px}r>{}</{px}r></{px}p></{px}comment>",
+            esc_attr(&author),
+            esc_attr(&date),
+            esc_attr(&initials(&author)),
+            text_xml(px, "t", text)
+        )
+    };
+    match existing.filter(|c| ctx.has(c)) {
+        Some(name) => {
+            let src = ctx.text(&name)?;
+            let doc = parse_xml(&src)?;
+            let root = doc.root_element();
+            let px = prefix_of(&root, W);
+            let comment = body_of(&px);
+            let out = if root.has_children() {
+                let at = root.range().end - close_tag(&src, &root).len();
+                splice(&src, vec![(at..at, comment)])
+            } else {
+                let r = raw(&src, &root);
+                let open = r.strip_suffix("/>").unwrap_or(r);
+                let close = format!("</{}comments>", px);
+                splice(
+                    &src,
+                    vec![(root.range(), format!("{open}>{comment}{close}"))],
+                )
+            };
+            ctx.put(&name, out)
+        }
+        None => {
+            let dir = main.rsplit_once('/').map_or("", |(d, _)| d);
+            let mut name = if dir.is_empty() {
+                "comments.xml".to_string()
+            } else {
+                format!("{dir}/comments.xml")
+            };
+            let mut k = 1;
+            while ctx.has(&name) {
+                k += 1;
+                name = if dir.is_empty() {
+                    format!("comments{k}.xml")
+                } else {
+                    format!("{dir}/comments{k}.xml")
+                };
+            }
+            let part = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:comments xmlns:w=\"{W}\">{}</w:comments>",
+                body_of("w:")
+            );
+            ctx.put(&name, part)?;
+            // The relationship, from the main part.
+            let rname = rels_name(main);
+            let target = name
+                .rsplit('/')
+                .next()
+                .unwrap_or("comments.xml")
+                .to_string();
+            let rel_id = {
+                let rels_text = if ctx.has(&rname) {
+                    ctx.text(&rname)?
+                } else {
+                    String::new()
+                };
+                let mut i = 1;
+                loop {
+                    let c = format!("rIdFetlarComments{i}");
+                    if !rels_text.contains(&format!("\"{c}\"")) {
+                        break c;
+                    }
+                    i += 1;
+                }
+            };
+            let rel = format!(
+                "<Relationship Id=\"{rel_id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"{target}\"/>"
+            );
+            let new_rels = if ctx.has(&rname) {
+                let t = ctx.text(&rname)?;
+                insert_before_close(&t, "</Relationships>", &rel)?
+            } else {
+                format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{rel}</Relationships>"
+                )
+            };
+            ctx.put(&rname, new_rels)?;
+            // The content type.
+            let ct = ctx.text("[Content_Types].xml")?;
+            let over = format!(
+                "<Override PartName=\"/{name}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>"
+            );
+            let new_ct = insert_before_close(&ct, "</Types>", &over)?;
+            ctx.put("[Content_Types].xml", new_ct)
+        }
+    }
+}
+
+fn comment(
+    ctx: &mut Ctx,
+    parts: &[WPart],
+    main: &str,
+    n: usize,
+    find: &str,
+    text: &str,
+) -> Result<()> {
+    check_text(text, &format!("Edit {n}: the comment"))?;
+    if text.is_empty() {
+        return Err(invalid(format!("Edit {n}: the comment is empty")));
+    }
+    let part = parts
+        .first()
+        .ok_or_else(|| invalid("Not a Word file (no main part)"))?;
+    let src = ctx.text(&part.name)?;
+    let doc = parse_xml(&src)?;
+    let px = prefix_of(&doc.root_element(), W);
+    let paras = paragraphs(&doc);
+    let mut target = None;
+    for (idx, p) in paras.iter().enumerate() {
+        if idx % 64 == 0 {
+            ctx.tick()?;
+        }
+        let items = scan(&src, *p);
+        let spans = runs::find_in_runs(&run_texts(&items), find);
+        if let Some(first) = spans.first() {
+            target = Some((idx, *p, items, *first));
+            break;
+        }
+    }
+    let Some((idx, p, items, span)) = target else {
+        return Err(invalid(format!(
+            "Edit {n}: no match for \"{}\" in the text of the document (comments go on text in the body)",
+            short(find)
+        )));
+    };
+    let id = ctx.fresh_id();
+    let spans = [span];
+    let mut plans: HashMap<NodeId, Vec<Out>> = HashMap::new();
+    for (i, item) in items.iter().enumerate() {
+        let Item::Leaf(leaf) = item else { continue };
+        let Some(ps) = runs::pieces(&leaf.text, i, &spans) else {
+            continue;
+        };
+        let mut outs = Vec::new();
+        for piece in ps {
+            match piece {
+                Piece::Keep(t) => outs.push(Out::In(run_with(&src, leaf, &px, "t", &t))),
+                Piece::Hit {
+                    text, first, last, ..
+                } => {
+                    if first {
+                        outs.push(Out::In(format!("<{px}commentRangeStart {px}id=\"{id}\"/>")));
+                    }
+                    outs.push(Out::In(run_with(&src, leaf, &px, "t", &text)));
+                    if last {
+                        outs.push(Out::In(format!(
+                            "<{px}commentRangeEnd {px}id=\"{id}\"/><{px}r><{px}commentReference {px}id=\"{id}\"/></{px}r>"
+                        )));
+                    }
+                }
+            }
+        }
+        plans.insert(leaf.node.id(), outs);
+    }
+    let xml = rewrite(ctx, &src, p, &px, &plans);
+    let out = splice(&src, vec![(p.range(), xml)]);
+    ctx.put(&part.name, out)?;
+    add_comment_part(ctx, main, id, text)?;
+    ctx.applied.push(Applied {
+        edit: n,
+        location: format!("{} {}", part.label, idx + 1),
+        count: 1,
+    });
+    Ok(())
+}
+
+// ---- Accept and reject ----
+
+const TRACKED: [&str; 13] = [
+    "ins",
+    "del",
+    "moveFrom",
+    "moveTo",
+    "rPrChange",
+    "pPrChange",
+    "sectPrChange",
+    "tblPrChange",
+    "tblPrExChange",
+    "trPrChange",
+    "tcPrChange",
+    "tblGridChange",
+    "numberingChange",
+];
+
+struct Resolver<'s> {
+    src: &'s str,
+    accept: bool,
+    px: String,
+    has: HashSet<NodeId>,
+}
+
+impl Resolver<'_> {
+    fn name<'a>(n: &Node<'a, '_>) -> Option<&'a str> {
+        (n.is_element() && n.tag_name().namespace() == Some(W)).then(|| n.tag_name().name())
+    }
+
+    fn deleted_to_text(&self, s: String) -> String {
+        let px = &self.px;
+        s.replace(&format!("<{px}delText"), &format!("<{px}t"))
+            .replace(&format!("</{px}delText>"), &format!("</{px}t>"))
+            .replace(&format!("<{px}delInstrText"), &format!("<{px}instrText"))
+            .replace(
+                &format!("</{px}delInstrText>"),
+                &format!("</{px}instrText>"),
+            )
+    }
+
+    fn tx(&self, n: Node) -> String {
+        if !self.has.contains(&n.id()) {
+            return raw(self.src, &n).to_string();
+        }
+        let Some(name) = Self::name(&n) else {
+            return self.generic(n);
+        };
+        let parent = n.parent().and_then(|p| Self::name(&p));
+        match name {
+            "ins" | "moveTo" | "del" | "moveFrom" => {
+                if matches!(parent, Some("rPr" | "trPr")) {
+                    return String::new();
+                }
+                let keeps = matches!(name, "ins" | "moveTo") == self.accept;
+                if !keeps {
+                    return String::new();
+                }
+                let inner = self.children(n, None);
+                if matches!(name, "del" | "moveFrom") {
+                    self.deleted_to_text(inner)
+                } else {
+                    inner
+                }
+            }
+            x if TRACKED.contains(&x) => String::new(),
+            "tr" => {
+                let mark = child(&n, W, "trPr").and_then(|pr| {
+                    pr.children()
+                        .find(|c| matches!(Self::name(c), Some("ins" | "del")))
+                });
+                let drop = mark.is_some_and(|m| {
+                    let is_ins = Self::name(&m) == Some("ins");
+                    is_ins != self.accept
+                });
+                if drop {
+                    String::new()
+                } else {
+                    self.generic(n)
+                }
+            }
+            "rPr" | "pPr" | "tblPr" | "tcPr" | "trPr" if !self.accept => {
+                self.restore(n, name).unwrap_or_else(|| self.generic(n))
+            }
+            _ => self.generic(n),
+        }
+    }
+
+    fn generic(&self, n: Node) -> String {
+        if !n.has_children() {
+            return raw(self.src, &n).to_string();
+        }
+        format!(
+            "{}{}{}",
+            open_tag(self.src, &n),
+            self.children(n, None),
+            close_tag(self.src, &n)
+        )
+    }
+
+    /// Reject a change of properties: the old ones come back.
+    fn restore(&self, n: Node, name: &str) -> Option<String> {
+        let chg_name = format!("{name}Change");
+        let chg = n
+            .children()
+            .find(|c| Self::name(c) == Some(chg_name.as_str()))?;
+        let old = chg.children().find(|c| Self::name(c) == Some(name))?;
+        let mut o = String::from(open_tag(self.src, &n));
+        o.push_str(if old.has_children() {
+            super::xmlx::inner(self.src, &old)
+        } else {
+            ""
+        });
+        if name == "pPr" {
+            for c in n.children() {
+                if matches!(Self::name(&c), Some("rPr" | "sectPr")) {
+                    o.push_str(&self.tx(c));
+                }
+            }
+        }
+        o.push_str(close_tag(self.src, &n));
+        Some(o)
+    }
+
+    /// A paragraph that merges into the next when its mark is accepted as deleted or rejected as inserted.
+    fn merges(&self, p: Node) -> bool {
+        let mark = child(&p, W, "pPr")
+            .and_then(|pp| child(&pp, W, "rPr"))
+            .and_then(|r| {
+                r.children()
+                    .find(|c| Self::name(c).is_some_and(|x| MARK_NAMES.contains(&x)))
+            });
+        match mark.and_then(|m| Self::name(&m)) {
+            Some("del" | "moveFrom") => self.accept,
+            Some("ins" | "moveTo") => !self.accept,
+            _ => false,
+        }
+    }
+
+    fn children(&self, n: Node, skip: Option<NodeId>) -> String {
+        let mut out = String::new();
+        let mut carry = String::new();
+        let kids: Vec<Node> = n.children().filter(|c| skip != Some(c.id())).collect();
+        for (i, c) in kids.iter().enumerate() {
+            if Self::name(c) == Some("p") {
+                if carry.is_empty() && !self.has.contains(&c.id()) {
+                    out.push_str(raw(self.src, c));
+                    continue;
+                }
+                let next_is_p = kids
+                    .iter()
+                    .skip(i + 1)
+                    .find(|k| k.is_element())
+                    .is_some_and(|k| Self::name(k) == Some("p"));
+                let merge = self.has.contains(&c.id()) && self.merges(*c) && next_is_p;
+                let ppr = child(c, W, "pPr");
+                let inner = self.children(*c, ppr.map(|q| q.id()));
+                if merge {
+                    carry.push_str(&inner);
+                    continue;
+                }
+                let head = if self.has.contains(&c.id()) {
+                    ppr.map(|q| self.tx(q)).unwrap_or_default()
+                } else {
+                    ppr.map(|q| raw(self.src, &q).to_string())
+                        .unwrap_or_default()
+                };
+                if c.has_children() {
+                    out.push_str(open_tag(self.src, c));
+                    out.push_str(&head);
+                    out.push_str(&carry);
+                    out.push_str(&inner);
+                    out.push_str(close_tag(self.src, c));
+                } else {
+                    out.push_str(raw(self.src, c));
+                }
+                carry.clear();
+            } else {
+                out.push_str(&self.tx(*c));
+            }
+        }
+        out
+    }
+}
+
+/// Accept or reject every tracked change in the parts that hold text. Returns how many changes there were.
+fn resolve(ctx: &mut Ctx, parts: &[WPart], accept: bool) -> Result<usize> {
+    let mut total = 0;
+    for part in parts {
+        ctx.tick()?;
+        let src = ctx.text(&part.name)?;
+        let doc = parse_xml(&src)?;
+        let root = doc.root_element();
+        let mut has: HashSet<NodeId> = HashSet::new();
+        let mut count = 0;
+        for n in doc.descendants().filter(|n| {
+            n.is_element()
+                && n.tag_name().namespace() == Some(W)
+                && TRACKED.contains(&n.tag_name().name())
+        }) {
+            let parent_is_mark = n
+                .parent()
+                .is_some_and(|p| matches!(Resolver::name(&p), Some("rPr" | "trPr")))
+                && MARK_NAMES.contains(&n.tag_name().name());
+            if !parent_is_mark {
+                count += 1;
+            }
+            for a in n.ancestors() {
+                if !has.insert(a.id()) {
+                    break;
+                }
+            }
+        }
+        if has.is_empty() {
+            continue;
+        }
+        // The `has` set marks everything above a tracked element; a paragraph's mark counts as one.
+        let r = Resolver {
+            src: &src,
+            accept,
+            px: prefix_of(&root, W),
+            has,
+        };
+        let body = r.tx(root);
+        let out = format!(
+            "{}{}{}",
+            slice(&src, 0..root.range().start),
+            body,
+            slice(&src, root.range().end..src.len())
+        );
+        ctx.put(&part.name, out)?;
+        total += count;
+    }
+    Ok(total)
 }

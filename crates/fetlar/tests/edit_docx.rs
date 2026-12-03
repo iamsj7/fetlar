@@ -363,3 +363,375 @@ fn hidden_text_and_fields_are_not_matched() {
     );
     assert!(xml.contains("open x"), "{xml}");
 }
+
+// ---- Task E3: paragraphs, rows, comments, accept and reject ----
+
+const LIST: &str = r#"<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>First item</w:t></w:r></w:p><w:p><w:r><w:t>Second item</w:t></w:r></w:p>"#;
+
+fn insert_after(find: &str, text: &str) -> Edit {
+    Edit::InsertParagraphAfter {
+        find: find.into(),
+        text: text.into(),
+    }
+}
+
+#[test]
+fn insert_paragraph_after_tracked() {
+    let (_, out, rep) = run(LIST, &[insert_after("First item", "New item")], &opts());
+    assert_eq!(rep.applied[0].count, 1);
+    let xml = part(&out, "word/document.xml");
+    // Same style and numbering, the paragraph mark and the run are insertions.
+    let want = r#"<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr><w:rPr><w:ins w:id="1" w:author="Fetlar" w:date="2026-12-03T10:00:00Z"/></w:rPr></w:pPr><w:ins w:id="2" w:author="Fetlar" w:date="2026-12-03T10:00:00Z"><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">New item</w:t></w:r></w:ins></w:p><w:p><w:r><w:t>Second item</w:t></w:r></w:p>"#;
+    assert!(xml.contains(want), "{xml}");
+    let md = read_md(&out, true);
+    assert!(md.contains("<ins ") && md.contains("New item"), "{md}");
+    assert_eq!(read_md(&out, false).matches("item").count(), 3);
+    // Plain: no marks.
+    let (d, out, _) = run(
+        LIST,
+        &[insert_after("First item", "New item")],
+        &plain_opts(),
+    );
+    assert!(!part(&out, "word/document.xml").contains("w:ins"));
+    same_entries_except(&d, &out, &["word/document.xml"]);
+}
+
+#[test]
+fn insert_paragraph_after_ambiguous_fails() {
+    let body =
+        r#"<w:p><w:r><w:t>Total due</w:t></w:r></w:p><w:p><w:r><w:t>Total paid</w:t></w:r></w:p>"#;
+    let d = docx(body);
+    let e = edit(&d, None, &[insert_after("Total", "x")], &opts())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("2 paragraphs"), "{e}");
+    assert!(edit(&d, None, &[insert_after("Total due", "x")], &opts()).is_ok());
+    assert!(edit(&d, None, &[insert_after("nope", "x")], &opts()).is_err());
+}
+
+#[test]
+fn delete_paragraph_tracked_and_plain() {
+    let body = r#"<w:p><w:r><w:t>Keep</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>Drop this one</w:t></w:r></w:p><w:p><w:r><w:t>Keep too</w:t></w:r></w:p>"#;
+    let del = Edit::DeleteParagraph {
+        find: "Drop this".into(),
+    };
+    let (_, out, _) = run(body, std::slice::from_ref(&del), &opts());
+    let xml = part(&out, "word/document.xml");
+    assert!(
+        xml.contains(r#"<w:jc w:val="center"/><w:rPr><w:del w:id="#),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("<w:delText xml:space=\"preserve\">")
+            || xml.contains("<w:delText>Drop this one"),
+        "{xml}"
+    );
+    let md = read_md(&out, true);
+    assert!(md.contains("<del ") && md.contains("Drop this one"), "{md}");
+    assert!(!read_md(&out, false).contains("Drop this"));
+    // Plain: the paragraph is gone.
+    let (d, out, _) = run(body, std::slice::from_ref(&del), &plain_opts());
+    assert!(!part(&out, "word/document.xml").contains("Drop"));
+    assert_eq!(
+        read_md(&out, false).split_whitespace().collect::<Vec<_>>(),
+        ["Keep", "Keep", "too"]
+    );
+    same_entries_except(&d, &out, &["word/document.xml"]);
+    // The only paragraph of a table cell cannot be removed without tracking.
+    let cell =
+        r#"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Alone</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let one = Edit::DeleteParagraph {
+        find: "Alone".into(),
+    };
+    assert!(edit(&docx(cell), None, std::slice::from_ref(&one), &plain_opts()).is_err());
+    assert!(edit(&docx(cell), None, &[one], &opts()).is_ok());
+}
+
+const TABLE: &str = r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Item</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Qty</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:shd w:val="clear" w:fill="EEEEEE"/></w:tcPr><w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Widget</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>10</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+
+#[test]
+fn insert_row_after_copies_formatting() {
+    let e = Edit::InsertRowAfter {
+        find: "Widget".into(),
+        cells: vec!["Gadget".into(), "7".into()],
+    };
+    let (_, out, _) = run(TABLE, std::slice::from_ref(&e), &opts());
+    let xml = part(&out, "word/document.xml");
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let rows: Vec<_> = doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "tr")
+        .collect();
+    assert_eq!(rows.len(), 3);
+    let new = rows[2];
+    let src = &xml[new.range()];
+    assert!(src.contains("<w:cantSplit/><w:ins "), "{src}");
+    assert!(src.contains(r#"<w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:shd w:val="clear" w:fill="EEEEEE"/></w:tcPr>"#), "{src}");
+    assert!(src.contains(r#"<w:jc w:val="right"/>"#), "{src}");
+    assert!(
+        src.contains(r#"<w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Gadget</w:t>"#),
+        "{src}"
+    );
+    let md = read_md(&out, false);
+    assert!(md.contains("Gadget") && md.contains("Widget"), "{md}");
+    // Wrong number of cells.
+    let bad = Edit::InsertRowAfter {
+        find: "Widget".into(),
+        cells: vec!["only one".into()],
+    };
+    let err = edit(&docx(TABLE), None, &[bad], &opts())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("2 cells"), "{err}");
+    // Untracked: no insertion marks.
+    let (_, out, _) = run(TABLE, &[e], &plain_opts());
+    assert!(!part(&out, "word/document.xml").contains("w:ins"));
+}
+
+#[test]
+fn comment_added() {
+    let body = r#"<w:p><w:r><w:t xml:space="preserve">Pay within </w:t></w:r><w:r><w:t>30 days</w:t></w:r><w:r><w:t xml:space="preserve"> please.</w:t></w:r></w:p>"#;
+    let c = Edit::Comment {
+        find: "within 30 days".into(),
+        text: "Check with legal".into(),
+    };
+    let (d, out, _) = run(body, std::slice::from_ref(&c), &opts());
+    let e = entries(&out);
+    assert!(e.contains_key("word/comments.xml"));
+    let comments = part(&out, "word/comments.xml");
+    assert!(
+        comments.contains(r#"w:author="Fetlar""#) && comments.contains("Check with legal"),
+        "{comments}"
+    );
+    roxmltree::Document::parse(&comments).unwrap();
+    assert!(part(&out, "word/_rels/document.xml.rels").contains("relationships/comments"));
+    assert!(part(&out, "[Content_Types].xml").contains("/word/comments.xml"));
+    let xml = part(&out, "word/document.xml");
+    assert!(
+        xml.contains("<w:commentRangeStart") && xml.contains("<w:commentReference"),
+        "{xml}"
+    );
+    roxmltree::Document::parse(&xml).unwrap();
+    let md = read_md(&out, true);
+    assert!(
+        md.contains("Check with legal") && md.contains("Fetlar"),
+        "{md}"
+    );
+    assert_eq!(read_md(&out, false).trim(), "Pay within 30 days please.");
+    same_entries_except(
+        &d,
+        &out,
+        &[
+            "word/document.xml",
+            "word/comments.xml",
+            "word/_rels/document.xml.rels",
+            "[Content_Types].xml",
+        ],
+    );
+    // An existing comments part is extended, with ids above the existing ones.
+    let existing = r#"<w:comment w:id="7" w:author="Ann" w:date="2026-01-01T00:00:00Z"><w:p><w:r><w:t>Old note</w:t></w:r></w:p></w:comment>"#;
+    let d2 = docx_with(body, Some(existing));
+    let (out2, _) = edit(&d2, None, &[c], &opts()).unwrap();
+    let comments = part(&out2, "word/comments.xml");
+    assert!(
+        comments.contains("Old note") && comments.contains("Check with legal"),
+        "{comments}"
+    );
+    assert!(comments.contains(r#"w:id="8""#), "{comments}");
+    same_entries_except(&d2, &out2, &["word/document.xml", "word/comments.xml"]);
+    // No match: an error.
+    let none = Edit::Comment {
+        find: "absent".into(),
+        text: "x".into(),
+    };
+    assert!(edit(&d2, None, &[none], &opts()).is_err());
+}
+
+const TRACKED_DOC: &str = r#"<w:p><w:r><w:t xml:space="preserve">Keep </w:t></w:r><w:ins w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:t>added </w:t></w:r></w:ins><w:del w:id="2" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText xml:space="preserve">removed </w:delText></w:r></w:del><w:r><w:rPr><w:b/><w:rPrChange w:id="3" w:author="A" w:date="2026-01-01T00:00:00Z"><w:rPr/></w:rPrChange></w:rPr><w:t>bold</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/><w:pPrChange w:id="4" w:author="A" w:date="2026-01-01T00:00:00Z"><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange></w:pPr><w:moveFrom w:id="5" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>moved away</w:delText></w:r></w:moveFrom><w:moveTo w:id="6" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:t>moved here</w:t></w:r></w:moveTo></w:p><w:p><w:pPr><w:rPr><w:ins w:id="7" w:author="A" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:pPr><w:ins w:id="8" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:t>whole new paragraph</w:t></w:r></w:ins></w:p><w:p><w:pPr><w:rPr><w:del w:id="9" w:author="A" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:pPr><w:del w:id="10" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>whole old paragraph</w:delText></w:r></w:del></w:p><w:p><w:r><w:t>Last</w:t></w:r></w:p>"#;
+
+#[test]
+fn accept_and_reject_all() {
+    let d = docx(TRACKED_DOC);
+    let acc = [Edit::AcceptChanges];
+    let (out, rep) = edit(&d, None, &acc, &opts()).unwrap();
+    assert!(rep.applied[0].count >= 8, "{:?}", rep.applied);
+    let xml = part(&out, "word/document.xml");
+    roxmltree::Document::parse(&xml).unwrap();
+    for bad in [
+        "<w:ins",
+        "<w:del",
+        "moveFrom",
+        "moveTo",
+        "rPrChange",
+        "pPrChange",
+        "delText",
+    ] {
+        assert!(!xml.contains(bad), "{bad} left in {xml}");
+    }
+    let md = read_md(&out, true);
+    assert!(!md.contains("<ins") && !md.contains("<del"), "{md}");
+    let text = read_md(&out, false);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    assert_eq!(
+        words,
+        [
+            "Keep",
+            "added",
+            "bold",
+            "moved",
+            "here",
+            "whole",
+            "new",
+            "paragraph",
+            "Last"
+        ],
+        "{text}"
+    );
+    assert!(xml.contains(r#"<w:jc w:val="center"/>"#) && xml.contains("<w:b/>"));
+    same_entries_except(&d, &out, &["word/document.xml"]);
+
+    let rej = [Edit::RejectChanges];
+    let (out, _) = edit(&d, None, &rej, &opts()).unwrap();
+    let xml = part(&out, "word/document.xml");
+    roxmltree::Document::parse(&xml).unwrap();
+    for bad in [
+        "<w:ins",
+        "<w:del",
+        "moveFrom",
+        "moveTo",
+        "rPrChange",
+        "pPrChange",
+        "delText",
+    ] {
+        assert!(!xml.contains(bad), "{bad} left in {xml}");
+    }
+    let text = read_md(&out, false);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    assert_eq!(
+        words,
+        [
+            "Keep",
+            "removed",
+            "bold",
+            "moved",
+            "away",
+            "whole",
+            "old",
+            "paragraph",
+            "Last"
+        ],
+        "{text}"
+    );
+    // The old properties are back.
+    assert!(
+        xml.contains(r#"<w:jc w:val="left"/>"#) && !xml.contains(r#"<w:jc w:val="center"/>"#),
+        "{xml}"
+    );
+    assert!(!xml.contains("<w:b/>"), "{xml}");
+}
+
+#[test]
+fn accept_removes_a_tracked_row_and_reject_drops_an_inserted_one() {
+    let e = Edit::InsertRowAfter {
+        find: "Widget".into(),
+        cells: vec!["Gadget".into(), "7".into()],
+    };
+    let (tracked, _) = edit(&docx(TABLE), None, &[e], &opts()).unwrap();
+    let (rej, _) = edit(&tracked, None, &[Edit::RejectChanges], &opts()).unwrap();
+    assert!(!read_md(&rej, false).contains("Gadget"));
+    assert!(read_md(&rej, false).contains("Widget"));
+    let (acc, _) = edit(&tracked, None, &[Edit::AcceptChanges], &opts()).unwrap();
+    assert!(read_md(&acc, false).contains("Gadget"));
+    assert!(!part(&acc, "word/document.xml").contains("<w:ins"));
+}
+
+#[test]
+fn accept_after_tracked_equals_plain() {
+    let body = format!("{P1}{LIST}");
+    let d = docx(&body);
+    let edits = [
+        replace("30 days", "45 days"),
+        insert_after("First item", "Inserted"),
+        Edit::DeleteParagraph {
+            find: "Second item".into(),
+        },
+    ];
+    let (tracked, _) = edit(&d, None, &edits, &opts()).unwrap();
+    let (plain, _) = edit(&d, None, &edits, &plain_opts()).unwrap();
+    let (accepted, _) = edit(&tracked, None, &[Edit::AcceptChanges], &opts()).unwrap();
+    assert_eq!(read_md(&accepted, false), read_md(&plain, false));
+    assert_eq!(read_md(&accepted, true), read_md(&plain, true));
+    // And rejecting gives back the original text.
+    let (rejected, _) = edit(&tracked, None, &[Edit::RejectChanges], &opts()).unwrap();
+    assert_eq!(read_md(&rejected, false), read_md(&d, false));
+}
+
+#[test]
+fn forced_edit_of_a_signed_file() {
+    let d = package(&[
+        (
+            "_rels/.rels",
+            rels(&[rel("r1", "officeDocument", "word/document.xml")]),
+        ),
+        (
+            "word/document.xml",
+            format!(
+                r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>a</w:t></w:r></w:p></w:body></w:document>"#
+            ),
+        ),
+        ("_xmlsignatures/s.xml", "<S/>".into()),
+    ]);
+    let forced = EditOptions {
+        force: true,
+        ..opts()
+    };
+    let (out, _) = edit(&d, None, &[replace("a", "b")], &forced).unwrap();
+    same_entries_except(&d, &out, &["word/document.xml"]);
+}
+
+#[test]
+fn real_fixtures_stay_well_formed_and_accept_equals_plain() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let mut n = 0;
+    for f in std::fs::read_dir(dir).unwrap() {
+        let path = f.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("docx") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let before = fetlar::read_bytes(bytes.clone(), &Options::default()).unwrap();
+        let text = before.to_text(&RenderOptions::default());
+        // A word that is in the text, long enough to be unlikely to cross a paragraph.
+        let Some(word) = text
+            .split(|c: char| !c.is_alphanumeric())
+            .find(|w| w.chars().count() >= 4)
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        let e = Edit::Replace {
+            find: word.clone(),
+            with: "ZZEDITED".into(),
+            expect: None,
+            slide: None,
+            notes: false,
+        };
+        let (tracked, rep) = edit(&bytes, None, std::slice::from_ref(&e), &opts()).unwrap();
+        let (plain, _) = edit(&bytes, None, &[e], &plain_opts()).unwrap();
+        assert!(rep.applied[0].count >= 1);
+        roxmltree::Document::parse(&part(&tracked, "word/document.xml")).unwrap();
+        roxmltree::Document::parse(&part(&plain, "word/document.xml")).unwrap();
+        let (accepted, _) = edit(&tracked, None, &[Edit::AcceptChanges], &opts()).unwrap();
+        let o = Options::default();
+        let a = fetlar::read_bytes(accepted, &o)
+            .unwrap()
+            .to_text(&RenderOptions::default());
+        let b = fetlar::read_bytes(plain, &o)
+            .unwrap()
+            .to_text(&RenderOptions::default());
+        assert_eq!(a, b, "{}", path.display());
+        assert!(b.contains("ZZEDITED"), "{}", path.display());
+        n += 1;
+    }
+    assert!(n >= 3, "fixtures tested: {n}");
+}
