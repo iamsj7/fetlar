@@ -631,7 +631,7 @@ Block types:
 
 ## Accuracy and speed
 
-Compared with Docling 2.154, MarkItDown 0.1.9 and pandoc 3.13, run on 2026-11-29 (Fetlar 0.5.0).
+Compared with Docling 2.154, MarkItDown 0.1.9 and pandoc 3.13, run on 2026-12-03 (Fetlar 0.6.0).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/bench/accuracy-dark.svg">
@@ -659,7 +659,7 @@ text of that PDF:
 
 | Tool | All files | Word | Excel | PowerPoint | Failed |
 |---|---|---|---|---|---|
-| **Fetlar** | **94.5% / 92.8%** | **92.1%** / 94.6% | **98.4% / 96.7%** | 93.7% / 85.3% | **0** |
+| **Fetlar** | **94.5% / 92.8%** | **92.0%** / 94.6% | **98.4% / 96.7%** | 93.6% / 85.3% | **0** |
 | Docling | 87.7% / 86.6% | 91.5% / 94.5% | 77.8% / 64.2% | 92.7% / **99.7%** | 4 |
 | MarkItDown | 88.2% / 81.9% | 91.2% / 94.4% | 78.7% / 60.3% | **95.0%** / 88.4% | 0 |
 | pandoc | 86.7% / 81.1% | 90.9% / 94.5% | 76.9% / 58.8% | 91.7% / 86.5% | 1 |
@@ -683,8 +683,8 @@ Each cell is recall / precision.
 was developed, so accuracy on it is no longer a blind result. Speed and memory are not affected. The
 earlier published numbers (95.1% / 94.3% on 111 files) used Microsoft Office's own PDFs as the reference,
 and those PDFs no longer exist, so this run uses LibreOffice for every file and the two are not directly
-comparable. On the same LibreOffice reference, Fetlar went from 94.4% / 92.7% to 94.5% / 92.8%, so 0.5.0
-does not show an accuracy change. The score is agreement with the text of a PDF, not truth.
+comparable. On the same LibreOffice reference, Fetlar went from 94.4% / 92.7% to 94.5% / 92.8% in 0.5.0, and
+0.6.0 scores the same (Word and PowerPoint recall 0.1 point lower), so neither shows an accuracy change. The score is agreement with the text of a PDF, not truth.
 
 ### Speed and memory
 
@@ -692,18 +692,19 @@ The same 112 files, one tool at a time on a MacBook Pro with an Apple M5 chip an
 
 | Tool | Typical file (median) | All 112 files | Peak memory | How it ran |
 |---|---|---|---|---|
-| **Fetlar** | **6.0 ms** | **2.3 s** | **447 MB** | a new process per file |
-| pandoc | 88 ms | 157 s | 9.8 GB | a new process per file |
-| MarkItDown | 84 ms | 232 s | 1.9 GB | in one warm Python process |
-| Docling | 163 ms | 386 s | 7.2 GB | in one warm Python process |
+| **Fetlar** | **6.0 ms** | **2.0 s** | **456 MB** | a new process per file |
+| pandoc | 63 ms | 125 s | 10.3 GB | a new process per file |
+| MarkItDown | 80 ms | 219 s | 1.8 GB | in one warm Python process |
+| Docling | 180 ms | 341 s | 7.35 GB | in one warm Python process |
 
-Fetlar is 13 times faster per file and 68 times faster over all 112 files than the next best tool, and uses
-a quarter of the memory of the next best (rounded down).
+Fetlar is 10 times faster per file and 62 times faster over all 112 files than the next best tool, and uses
+3 times less memory than the next best (all rounded down; memory is 25% of the next best's).
 
-- **Not an idle machine.** Other programs were running throughout (load average 3 to 12), and every tool was
-  slower than in the previous run. A re-run on a quiet machine is planned.
+- **Not an idle machine.** Other programs were running throughout (load average about 2.5 to 3.5, quieter than
+  the 0.5.0 run). pandoc and MarkItDown were faster than in that run and Docling slower, so the multipliers
+  changed (0.5.0: 13 times per file). A re-run on a quiet machine is planned.
 - **Python tools were timed warm**, in one process with imports excluded, which favours them. Docling's
-  first import alone takes 29 s.
+  start-up took 1.6 s in this run and 29 s the first time it ran on this Mac.
 - **Peak memory** is the largest workbook for every tool (more than 2 million cells). Fetlar reads that
   workbook on all cores.
 
