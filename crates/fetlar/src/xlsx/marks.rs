@@ -23,6 +23,50 @@ const MAX_RULE_WORK: usize = 5_000_000;
 const MAX_LINK_CELLS: i64 = 10_000;
 /// Options listed for a data validation.
 const MAX_OPTIONS: usize = 200;
+/// Options taken from a list on another sheet; the rest is counted (`Extra::Validation::more`).
+pub(super) const MAX_OTHER_OPTIONS: usize = 100;
+/// Lists on other sheets that are looked up per sheet (each is a pass over that sheet).
+const MAX_OTHER_LISTS: usize = 32;
+
+/// The first [`MAX_OTHER_OPTIONS`] values of a range and how many more there are; None when the sheet is not in
+/// the workbook.
+pub(super) type Listed = Option<(Vec<String>, usize)>;
+
+/// How a list on another sheet is found: a defined name's text, and the displayed values of a range on a sheet.
+pub(super) type RangeFn<'a> = dyn FnMut(&str, (i64, i64, i64, i64)) -> Listed + 'a;
+
+pub(super) struct Lookup<'a> {
+    pub name: &'a dyn Fn(&str) -> Option<String>,
+    pub range: &'a mut RangeFn<'a>,
+}
+
+/// A reference "Sheet!A1:A9" or "'My Sheet'!A1:A9" split into the sheet and the range; no sheet for a bare range.
+fn split_sheet(r: &str) -> (Option<String>, &str) {
+    if let Some(rest) = r.strip_prefix('\'') {
+        let mut name = String::new();
+        let mut chars = rest.char_indices().peekable();
+        while let Some((i, c)) = chars.next() {
+            if c == '\'' {
+                if chars.peek().is_some_and(|(_, n)| *n == '\'') {
+                    name.push('\'');
+                    chars.next();
+                    continue;
+                }
+                let tail = rest.get(i + 1..).unwrap_or_default();
+                return match tail.strip_prefix('!') {
+                    Some(range) => (Some(name), range),
+                    None => (None, r),
+                };
+            }
+            name.push(c);
+        }
+        return (None, r);
+    }
+    match r.rsplit_once('!') {
+        Some((sheet, range)) => (Some(strip(sheet).to_string()), range),
+        None => (None, r),
+    }
+}
 
 /// Excel's 64 indexed colours.
 const INDEXED: [&str; 64] = [
@@ -593,10 +637,12 @@ pub(super) fn validations(
     dvs: &[DvRaw],
     raw: &FxHashMap<(i64, i64), Raw>,
     sheet: &str,
+    lookup: &mut Lookup,
 ) -> Vec<Block> {
     let mut out = Vec::new();
     // Cells looked at for all lists of the sheet together.
     let mut looked = 0usize;
+    let mut others = 0usize;
     for d in dvs {
         let typ = if d.typ.is_empty() { "any" } else { &d.typ };
         if typ == "any" {
@@ -605,16 +651,23 @@ pub(super) fn validations(
         let range = d.sqref.split_whitespace().collect::<Vec<_>>().join(" ");
         let f1 = strip(&d.f1).trim_start_matches('=').to_string();
         let (mut options, mut source): (Vec<String>, Option<String>) = (Vec::new(), None);
+        let mut more = 0usize;
         let text = if typ == "list" {
             if let Some(lit) = f1.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
                 options = lit.split(',').map(|o| strip(o).to_string()).collect();
             } else if !f1.is_empty() {
-                let (sh, rng) = match f1.rsplit_once('!') {
-                    Some((s, r)) => (strip(s).trim_matches('\'').to_string(), r.to_string()),
-                    None => (sheet.to_string(), f1.clone()),
+                // A defined name stands for the reference it holds.
+                let target = if split_sheet(&f1).0.is_none() && merge_ref(&f1).is_none() {
+                    (lookup.name)(&f1).unwrap_or_else(|| f1.clone())
+                } else {
+                    f1.clone()
                 };
-                match merge_ref(&rng).filter(|_| sh.eq_ignore_ascii_case(sheet)) {
-                    Some((r0, c0, r1, c1)) => {
+                let (sh, rng) = match split_sheet(&target) {
+                    (Some(s), r) => (s, r.to_string()),
+                    (None, r) => (sheet.to_string(), r.to_string()),
+                };
+                match merge_ref(&rng) {
+                    Some((r0, c0, r1, c1)) if sh.eq_ignore_ascii_case(sheet) => {
                         'cells: for r in r0..=r1 {
                             for c in c0..=c1 {
                                 looked += 1;
@@ -631,14 +684,28 @@ pub(super) fn validations(
                                 }
                             }
                         }
-                        source = Some(f1.clone());
                     }
-                    None => source = Some(f1.clone()),
+                    // Another sheet of this workbook (not another workbook, `[1]Lists`).
+                    Some(range) if !sh.starts_with('[') && others < MAX_OTHER_LISTS => {
+                        others += 1;
+                        if let Some((o, m)) = (lookup.range)(&sh, range) {
+                            options = o;
+                            more = m;
+                        }
+                    }
+                    _ => {}
                 }
+                source = Some(f1.clone());
             }
             options.truncate(MAX_OPTIONS);
             match (options.is_empty(), &source) {
-                (false, _) => format!("Dropdown {range}: {}", options.join(" | ")),
+                (false, _) => {
+                    let mut t = format!("Dropdown {range}: {}", options.join(" | "));
+                    if more > 0 {
+                        t.push_str(&format!(" … (+{more})"));
+                    }
+                    t
+                }
                 (true, Some(s)) => format!("Dropdown {range}: from {s}"),
                 (true, None) => continue,
             }
@@ -664,6 +731,7 @@ pub(super) fn validations(
                 kind: typ.to_string(),
                 options,
                 source,
+                more,
             },
         ));
     }

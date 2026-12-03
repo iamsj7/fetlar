@@ -637,3 +637,157 @@ fn many_rules_over_many_cells_stay_bounded() {
         "skipped rules are named"
     );
 }
+
+/// A workbook with a "Data" sheet whose dropdown column has the validation `dv`, a "Lists" sheet with
+/// `list_rows` (column A) and optional defined names.
+fn dropdown_book(dv: &str, list_rows: &[&str], names: &str, lists_name: &str) -> Vec<u8> {
+    let data_rows = [
+        row(1, &[t("A1", "Task", None), t("B1", "Status", None)]),
+        row(2, &[t("A2", "Pay", None), t("B2", "Open", None)]),
+    ]
+    .concat();
+    let lists: String = list_rows
+        .iter()
+        .enumerate()
+        .map(|(i, v)| row(i + 1, &[t(&format!("A{}", i + 1), v, None)]))
+        .collect();
+    let after = format!(
+        r#"<dataValidations count="1"><dataValidation type="list" sqref="B2:B9"><formula1>{dv}</formula1></dataValidation></dataValidations>"#
+    );
+    package(&[
+        (
+            "_rels/.rels",
+            rels(&[rel("r1", "officeDocument", "xl/workbook.xml")]),
+        ),
+        (
+            "xl/workbook.xml",
+            format!(
+                r#"<workbook xmlns="{S}" xmlns:r="{R}"><sheets><sheet name="Data" r:id="r1"/><sheet name="{lists_name}" state="hidden" r:id="r2"/></sheets>{names}</workbook>"#
+            ),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            rels(&[
+                rel("r1", "worksheet", "worksheets/sheet1.xml"),
+                rel("r2", "worksheet", "worksheets/sheet2.xml"),
+            ]),
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            format!(
+                r#"<worksheet xmlns="{S}" xmlns:r="{R}"><sheetData>{data_rows}</sheetData>{after}</worksheet>"#
+            ),
+        ),
+        (
+            "xl/worksheets/sheet2.xml",
+            format!(r#"<worksheet xmlns="{S}"><sheetData>{lists}</sheetData></worksheet>"#),
+        ),
+    ])
+}
+
+fn validation(d: &fetlar::Document) -> serde_json::Value {
+    json(d)["pages"][0]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|b| b.get("validation").cloned())
+        .expect("a validation block")
+}
+
+#[test]
+fn dropdown_other_sheet_expanded() {
+    let d = read_bytes(
+        dropdown_book(
+            "Lists!$A$1:$A$3",
+            &["Open", "Closed", "On hold"],
+            "",
+            "Lists",
+        ),
+        &marks(),
+    )
+    .unwrap();
+    let v = validation(&d);
+    assert_eq!(
+        v["options"],
+        serde_json::json!(["Open", "Closed", "On hold"])
+    );
+    assert_eq!(v["source"], "Lists!$A$1:$A$3");
+    assert!(v.get("more").is_none());
+    let m = md(&d);
+    assert!(
+        m.contains("Dropdown B2:B9: Open \\| Closed \\| On hold"),
+        "{m}"
+    );
+    // A quoted sheet name works too.
+    let q = read_bytes(
+        dropdown_book("'My Lists'!$A$1:$A$2", &["Yes", "No"], "", "My Lists"),
+        &marks(),
+    )
+    .unwrap();
+    assert_eq!(validation(&q)["options"], serde_json::json!(["Yes", "No"]));
+    // Without marks nothing is read or shown.
+    let plain = read_bytes(
+        dropdown_book(
+            "Lists!$A$1:$A$3",
+            &["Open", "Closed", "On hold"],
+            "",
+            "Lists",
+        ),
+        &Options::default(),
+    )
+    .unwrap();
+    assert!(!md(&plain).contains("Dropdown"));
+}
+
+#[test]
+fn dropdown_defined_name() {
+    let names = r#"<definedNames><definedName name="Statuses">Lists!$A$1:$A$3</definedName></definedNames>"#;
+    let d = read_bytes(
+        dropdown_book("Statuses", &["Open", "Closed", "On hold"], names, "Lists"),
+        &marks(),
+    )
+    .unwrap();
+    let v = validation(&d);
+    assert_eq!(
+        v["options"],
+        serde_json::json!(["Open", "Closed", "On hold"])
+    );
+    assert_eq!(v["source"], "Statuses");
+}
+
+#[test]
+fn dropdown_capped_at_100() {
+    let items: Vec<String> = (1..=150).map(|i| format!("Item {i}")).collect();
+    let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+    let d = read_bytes(
+        dropdown_book("Lists!$A$1:$A$150", &refs, "", "Lists"),
+        &marks(),
+    )
+    .unwrap();
+    let v = validation(&d);
+    assert_eq!(v["options"].as_array().unwrap().len(), 100);
+    assert_eq!(v["options"][0], "Item 1");
+    assert_eq!(v["more"], 50);
+    let m = md(&d);
+    assert!(m.contains("Item 100 … (+50)"), "{m}");
+    assert!(!m.contains("Item 101"), "{m}");
+}
+
+#[test]
+fn dropdown_other_workbook_kept() {
+    let d = read_bytes(
+        dropdown_book(
+            "[1]Lists!A1:A3",
+            &["Open", "Closed", "On hold"],
+            "",
+            "Lists",
+        ),
+        &marks(),
+    )
+    .unwrap();
+    let v = validation(&d);
+    assert!(v.get("options").is_none(), "{v}");
+    assert_eq!(v["source"], "[1]Lists!A1:A3");
+    let m = md(&d);
+    assert!(m.contains("Dropdown B2:B9: from "), "{m}");
+}

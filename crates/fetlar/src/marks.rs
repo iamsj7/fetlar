@@ -251,6 +251,7 @@ impl Extra {
                 kind,
                 options,
                 source,
+                more,
             } => {
                 #[derive(Serialize)]
                 struct V<'a> {
@@ -260,6 +261,11 @@ impl Extra {
                     options: &'a [String],
                     #[serde(skip_serializing_if = "Option::is_none")]
                     source: &'a Option<String>,
+                    #[serde(skip_serializing_if = "is_zero")]
+                    more: &'a usize,
+                }
+                fn is_zero(n: &&usize) -> bool {
+                    **n == 0
                 }
                 m.serialize_entry(
                     "validation",
@@ -268,6 +274,7 @@ impl Extra {
                         kind,
                         options,
                         source,
+                        more,
                     },
                 )
             }

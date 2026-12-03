@@ -211,6 +211,8 @@ pub enum Extra {
         kind: String,
         options: Vec<String>,
         source: Option<String>,
+        /// Values of the list beyond `options` (a list on another sheet is cut at 100).
+        more: usize,
     },
     /// A conditional formatting rule that could not be applied to the cells (listed with its range).
     Format {

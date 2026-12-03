@@ -52,6 +52,10 @@ pub struct Xlsx<'p> {
     formulas: bool,
     looks: marks::Styles,
     people: HashMap<String, String>,
+    /// Every sheet's name and part (hidden ones too), and the defined names (lower case): to expand the
+    /// dropdown lists that point to another sheet (`--marks`).
+    sheet_parts: Vec<(String, String)>,
+    defined: HashMap<String, String>,
 }
 
 /// How a sheet's non-empty cells are counted against the workbook's cell limit.
@@ -455,6 +459,8 @@ impl<'p> Xlsx<'p> {
             formulas: false,
             looks: marks::Styles::default(),
             people: HashMap::new(),
+            sheet_parts: Vec::new(),
+            defined: HashMap::new(),
         })
     }
 
@@ -1006,6 +1012,32 @@ impl<'p> Xlsx<'p> {
         Ok((out, spans, rtl, cut, extra))
     }
 
+    /// The displayed values of a range on another sheet, row by row: the first 100 and how many more there are.
+    /// None when the workbook has no such sheet. The sheet is read again (it may not have been yet).
+    fn range_values(&self, sheet: &str, (r0, c0, r1, c1): (i64, i64, i64, i64)) -> marks::Listed {
+        let part = &self
+            .sheet_parts
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(sheet))?
+            .1;
+        if !self.pkg.has(part) || part.ends_with(".bin") {
+            return None;
+        }
+        let mut found: Vec<((i64, i64), String)> = Vec::new();
+        let mut sink = |o: CellOut| {
+            if (r0..=r1).contains(&o.row) && (c0..=c1).contains(&o.col) && has_text(&o.value) {
+                found.push(((o.row, o.col), o.value));
+            }
+        };
+        let mut left = i64::MAX / 4;
+        self.sheet_with(part, sheet, &mut Budget::Left(&mut left), Some(&mut sink))
+            .ok()?;
+        found.sort_by_key(|(at, _)| *at);
+        let more = found.len().saturating_sub(marks::MAX_OTHER_OPTIONS);
+        found.truncate(marks::MAX_OTHER_OPTIONS);
+        Some((found.into_iter().map(|(_, v)| v).collect(), more))
+    }
+
     /// What the sheet's formatting and annotations add (`Options::marks`): cell marks at their place in the rows,
     /// and the note blocks that follow the sheet.
     fn sheet_extra(
@@ -1053,7 +1085,26 @@ impl<'p> Xlsx<'p> {
                 ));
             }
         }
-        blocks.extend(marks::validations(self.pkg, &ms.dvs, &ms.raw, sheet_name));
+        let found = std::cell::RefCell::new(HashMap::new());
+        let name = |n: &str| self.defined.get(&n.to_lowercase()).cloned();
+        let mut range = |sheet: &str, r: (i64, i64, i64, i64)| {
+            found
+                .borrow_mut()
+                .entry((sheet.to_lowercase(), r))
+                .or_insert_with(|| self.range_values(sheet, r))
+                .clone()
+        };
+        let mut lookup = marks::Lookup {
+            name: &name,
+            range: &mut range,
+        };
+        blocks.extend(marks::validations(
+            self.pkg,
+            &ms.dvs,
+            &ms.raw,
+            sheet_name,
+            &mut lookup,
+        ));
         let notes = marks::comments(self.pkg, part, &self.people)?;
         let label_of = |id: &Option<String>| -> Option<String> {
             let id = id.as_ref()?;
@@ -1186,6 +1237,16 @@ impl<'p> Xlsx<'p> {
         let mut entries: Vec<(String, String)> = Vec::new();
         if let Some(sheets) = child(root, S, "sheets") {
             for sh in kids(sheets) {
+                if self.marks {
+                    if let Some(rel) = attr(sh, R, "id").and_then(|rid| self.rels.get(rid)) {
+                        if !rel.external {
+                            self.sheet_parts.push((
+                                sh.attribute("name").unwrap_or("").to_string(),
+                                rel.target.clone(),
+                            ));
+                        }
+                    }
+                }
                 if !self.hidden
                     && sh
                         .attribute("state")
@@ -1201,6 +1262,21 @@ impl<'p> Xlsx<'p> {
                             sh.attribute("name").unwrap_or("").to_string(),
                             rel.target.clone(),
                         ));
+                    }
+                }
+            }
+        }
+        if self.marks {
+            // Names that stand for a list on a sheet; a name for the whole workbook wins over one for a sheet.
+            if let Some(names) = child(root, S, "definedNames") {
+                for local in [false, true] {
+                    for n in kids(names).filter(|n| n.attribute("localSheetId").is_some() == local)
+                    {
+                        if let Some(name) = n.attribute("name") {
+                            self.defined.entry(name.to_lowercase()).or_insert_with(|| {
+                                strip(text(n)).trim_start_matches('=').to_string()
+                            });
+                        }
                     }
                 }
             }
