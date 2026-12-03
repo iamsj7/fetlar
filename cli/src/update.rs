@@ -528,7 +528,12 @@ fn unzip_one(archive: &Path, wanted: &[&str], dest: &Path) -> Result<(), String>
         let mut entry = zip
             .by_index(i)
             .map_err(|e| format!("the archive is damaged: {e}"))?;
-        if wanted.contains(&entry.name().trim_start_matches("./")) {
+        let name = entry
+            .name()
+            .map_err(|e| format!("the archive is damaged: {e}"))?
+            .trim_start_matches("./")
+            .to_string();
+        if wanted.contains(&name.as_str()) {
             if entry.size() > MAX_BYTES {
                 return Err(
                     "the program inside the archive is larger than Fetlar accepts".to_string(),

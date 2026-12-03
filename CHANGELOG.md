@@ -6,6 +6,8 @@ Fetlar is open source again.
 
 - License: Fetlar is licensed under the Apache License, Version 2.0 (LICENSE, NOTICE), for everyone, businesses included. Versions 0.5.0 to 0.5.6 stay under the Fetlar License Agreement they were released with. `--help` and `--version` say so. The name and logo are trademarks (TRADEMARKS.md).
 - New: CONTRIBUTING.md (contributions under Apache-2.0 with a Developer Certificate of Origin sign-off), CODE_OF_CONDUCT.md, issue and pull request templates.
+- Fixed: `fetlar update` did not build on Windows (zip 9 returns entry names as a `Result`).
+- Rust 1.91 or newer is needed to build (notify-types 2.3); the fuzz lockfile is current again.
 - No change to reading, writing or any output.
 
 ## 0.5.6 (2026-12-01)

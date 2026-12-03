@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/iamsj7/fetlar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/iamsj7/fetlar/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](https://www.rust-lang.org)
+[![Rust 1.91+](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)
 [![MCP server](https://img.shields.io/badge/MCP-server-black.svg)](#use-with-ai-agents)
 ![Arabic and RTL](https://img.shields.io/badge/Arabic%20%26%20RTL-first--class-success.svg)
@@ -748,7 +748,7 @@ Release binaries are built with profile-guided optimisation trained on the test 
 (`scripts/pgo-build.sh`, needs the `llvm-tools` rustup component), which makes them 15-25% faster than a
 plain `cargo build --release`; the script checks the optimised binary against the golden outputs.
 
-Fetlar builds with Rust 1.89 or newer (`rust-version` in Cargo.toml, tested in CI). CI also checks the
+Fetlar builds with Rust 1.91 or newer (`rust-version` in Cargo.toml, tested in CI). CI also checks the
 library's public API against the latest release tag with `cargo semver-checks`, and Dependabot
 proposes dependency and GitHub Actions updates weekly.
 
