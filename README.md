@@ -11,7 +11,7 @@
 
 Fetlar reads the file's own XML, so the text is exact: real list numbers (`3.2.1`, `(b)`, Arabic letters), tables
 with merged cells, footnotes, charts as data, speaker notes, and Excel values the way Excel shows them (`1,250.00`,
-`15%`, `01/03/2026`). It renders nothing and does no OCR. One program (about 10 MB), no dependencies, fully offline.
+`15%`, `01/03/2026`). It renders nothing and does no OCR. One program (about a 6 MB download), no dependencies, fully offline.
 
 - **Read** `.docx` `.xlsx` `.pptx` (and macro/template variants), old `.xls`, CSV, TSV and HTML to Markdown, text, JSON or a safe HTML preview
 - **Write** Word, Excel and CSV files from JSON, fill Word and Excel templates, or export what was read as `.docx` / `.xlsx`
