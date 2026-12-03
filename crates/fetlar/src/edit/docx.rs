@@ -1370,7 +1370,22 @@ fn comment(
 
 // ---- Accept and reject ----
 
-const TRACKED: [&str; 13] = [
+/// Markers of a move's ends: dropped on accept and on reject, never counted as changes.
+const RANGE_MARKS: [&str; 4] = [
+    "moveFromRangeStart",
+    "moveFromRangeEnd",
+    "moveToRangeStart",
+    "moveToRangeEnd",
+];
+
+const TRACKED: [&str; 20] = [
+    "moveFromRangeStart",
+    "moveFromRangeEnd",
+    "moveToRangeStart",
+    "moveToRangeEnd",
+    "cellIns",
+    "cellDel",
+    "cellMerge",
     "ins",
     "del",
     "moveFrom",
@@ -1449,7 +1464,24 @@ impl Resolver<'_> {
                     self.generic(n)
                 }
             }
-            "rPr" | "pPr" | "tblPr" | "tcPr" | "trPr" if !self.accept => {
+            "tc" => {
+                let mark = child(&n, W, "tcPr").and_then(|pr| {
+                    pr.children()
+                        .find(|c| matches!(Self::name(c), Some("cellIns" | "cellDel")))
+                });
+                // An inserted cell goes when the insertion is rejected, a deleted one when it is accepted.
+                let drop = mark.is_some_and(|m| (Self::name(&m) == Some("cellIns")) != self.accept);
+                if drop {
+                    String::new()
+                } else {
+                    self.generic(n)
+                }
+            }
+            // Numbering added while tracking is taken away again on reject.
+            "numPr" if !self.accept && child(&n, W, "ins").is_some() => String::new(),
+            "rPr" | "pPr" | "tblPr" | "tcPr" | "trPr" | "sectPr" | "tblPrEx" | "tblGrid"
+                if !self.accept =>
+            {
                 self.restore(n, name).unwrap_or_else(|| self.generic(n))
             }
             _ => self.generic(n),
@@ -1487,6 +1519,16 @@ impl Resolver<'_> {
                     o.push_str(&self.tx(c));
                 }
             }
+        }
+        if name == "sectPr" {
+            // Header and footer links are not part of the tracked properties: they stay.
+            let at = open_tag(self.src, &n).len();
+            let links: String = n
+                .children()
+                .filter(|c| matches!(Self::name(c), Some("headerReference" | "footerReference")))
+                .map(|c| raw(self.src, &c))
+                .collect();
+            o.insert_str(at, &links);
         }
         o.push_str(close_tag(self.src, &n));
         Some(o)
@@ -1572,7 +1614,7 @@ fn resolve(ctx: &mut Ctx, parts: &[WPart], accept: bool) -> Result<usize> {
                 .parent()
                 .is_some_and(|p| matches!(Resolver::name(&p), Some("rPr" | "trPr")))
                 && MARK_NAMES.contains(&n.tag_name().name());
-            if !parent_is_mark {
+            if !parent_is_mark && !RANGE_MARKS.contains(&n.tag_name().name()) {
                 count += 1;
             }
             for a in n.ancestors() {
