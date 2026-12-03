@@ -23,7 +23,7 @@ with merged cells, footnotes, charts as data, speaker notes, and Excel values th
 - **Serve AI agents**: `fetlar mcp` gives Claude, Cursor and any MCP client tools to read, write, fill and search Office files
 - **Arabic and right-to-left text** are first-class everywhere: never reordered, never mangled
 
-> **0.6, pre-1.0.** Output and options may still change before 1.0.
+> **0.7, pre-1.0.** Output and options may still change before 1.0.
 
 ```sh
 fetlar report.docx                    # Markdown to stdout
@@ -73,6 +73,7 @@ Privacy: Fetlar never checks for updates by itself. It does not contact the netw
 ```
 fetlar <INPUT> [-t markdown|text|json|docx|xlsx] [-o FILE] [--md-tables auto|pipe|html]
                [--normalize none|llm|search] [--images] [--no-notes] [--slide-numbers] [--hidden]
+               [--marks] [--formulas] [--diagrams on|strict|all | --no-diagrams]
                [--max-cells N] [--timeout SECS] [--compact]
 fetlar <INPUT>... -o FOLDER [same options]
 ```
@@ -87,6 +88,9 @@ fetlar <INPUT>... -o FOLDER [same options]
 | `--no-notes` | leave out PowerPoint speaker notes (included by default) |
 | `--slide-numbers` | include PowerPoint slide numbers as the slides show them (left out by default) |
 | `--hidden` | include what the author hid: hidden slides, hidden sheets, rows and columns, and hidden text in Word. Deleted tracked changes and comments are left out either way. |
+| `--marks` | show what formatting and annotations say, which plain text loses: Word highlights, text colour, shading, bold and italic, comments, tracked insertions and deletions and watermarks; cell fills and font colours in Word tables and Excel (with a colour name such as red or light blue), Excel notes, threaded comments, the conditional formatting that applies and dropdown lists (also lists on other sheets); PowerPoint comments, text and shape colours, the animation order and video and audio clips; link targets, picture alt text and equations as text. See [Colours, comments and edits](#colours-comments-and-edits---marks). |
+| `--formulas` | Excel: show each cell's formula after its value, `3 ⟨=SUM(A1:B1)⟩`; JSON gets a `formulas` list on each table (shared formulas expanded, array formulas in braces). Old `.xls` formulas are not read. |
+| `--diagrams MODE`, `--no-diagrams` | flowcharts, connector diagrams and SmartArt as steps and links. On by default; `strict` keeps only links the file states or that touch; `all` also keeps links found by position when unsure; `--no-diagrams` leaves the scattered text (see [Diagrams](#diagrams)). |
 | `--max-cells` | Excel: read at most this many non-empty cells (default 2,000,000). The rest is cut off, and the output and stderr say so. |
 | `--timeout` | give up after this many seconds, with exit code `75`. No limit by default. |
 | `--compact` | one-line JSON |
@@ -222,7 +226,7 @@ disconnected drive) keeps its files in the index. Every `--json` output is stabl
 `--hidden`, `--timeout` and `--max-mb` apply to the run, and each file remembers what it was read with: files that
 were too large or timed out are tried again when the limit is raised, and `update --hidden` reads again the files
 it affects (run later without it, they are indexed without the hidden parts again). If an update is interrupted
-nothing is lost or duplicated; the next one repeats the work. Memory use is bounded: at most about 1 GB of file
+nothing is lost or duplicated; the next one repeats the work. Memory use is bounded: at most about 512 MB (by estimate, see `--memory-mb`) of file
 data is held at once, whatever the number of threads.
 
 The index is kept in your user data folder, readable by you only (`0700` on Unix):
@@ -486,6 +490,8 @@ Matching is exact and case-sensitive on the text people see (deleted text, field
 
 The edits are all-or-nothing. If one cannot be applied (no match, a text in two paragraphs, a wrong `--expect`), nothing is written and the exit code is 65. A digitally signed file is refused unless `--force` (its signature will no longer be valid). The output is written to a temporary file and renamed, so a failed edit never leaves a partial file. `--dry-run` says what would change and writes nothing.
 
+Macro-enabled files (`.docm`, `.xlsm`, `.pptm`) can be edited here; Fetlar warns that their macros are kept unchanged and not checked. The MCP tool refuses them.
+
 The report lists what each edit did, then what `fetlar diff` finds between the old and the new file (Word and Excel). `-f json` gives it as JSON. From an AI agent, the MCP tool `edit_office_file` does the same, inside the folders the server may write to, with Word edits as tracked changes by "AI (Fetlar)" unless told otherwise. In Rust: `fetlar::edit::edit`.
 
 ## Use with AI agents
@@ -493,10 +499,11 @@ The report lists what each edit did, then what `fetlar diff` finds between the o
 Agents such as Claude Code, Codex and Cursor cannot read Office files on their own. Fetlar gives them two ways.
 
 **MCP server.** `fetlar mcp` speaks the [Model Context Protocol](https://modelcontextprotocol.io) on stdin and
-stdout and offers nine tools:
+stdout and offers ten tools:
 - `describe_office_file`: the pages (document, sheets or slides) with titles and sizes;
-- `read_office_file`: the content as Markdown, text or JSON, with `pages`, `notes`, `slide_numbers`, `hidden` and `normalize` options. Long
-  output comes in parts, so a huge workbook cannot flood the agent's context;
+- `read_office_file`: the content as Markdown, text or JSON, with `pages`, `notes`, `slide_numbers`, `hidden`, `marks`, `formulas`, `diagrams` and `normalize` options. Long
+  output comes in parts, so a huge workbook cannot flood the agent's context; the later parts are served from a private cache (see below), so they do not read the file again;
+- `edit_office_file`: changes one thing in a `.docx`, `.xlsx` or `.pptx` (see [Editing files in place](#editing-files-in-place)): `path`, `output`, `edits`, and optionally `overwrite`, `track`, `author`. It writes a new file inside the allowed folders and returns what changed. Macro-enabled files are refused here (the command line edits them with a warning);
 - `write_office_file`: writes a `.csv`, `.tsv`, `.xlsx` or `.docx` from JSON content (`path`, `content`, and
   optionally `kind`, `overwrite`, `options`), Arabic and right-to-left included. It returns the absolute path,
   the size and what Fetlar reads back from the new file;
@@ -526,6 +533,8 @@ or `"command": "npx", "args": ["-y", "fetlar", "mcp"]`.
 
 Each tool call runs in its own child process, so a file that crashes the reader or keeps it busy costs one error
 result, and the server keeps serving. Two environment variables set the limits for a call:
+
+Long results are cut in parts. The server keeps each cut result in a private cache (a per-user temporary folder, permissions 0700 and 0600, at most 512 MB, removed when the server ends; Unix only), checked against the file on every call, so asking for the next part does not read the file again.
 
 | Variable | Default | |
 |---|---|---|
@@ -620,14 +629,25 @@ you can browse its tools and check its quality score before you install it.
 | Also | footnotes and endnotes, headers and footers (once), text boxes, content controls, tracked insertions, hyperlinks, equations, symbol fonts | text boxes on the sheet | grouped shapes in reading order, SmartArt, speaker notes, slide master text (once) |
 | Charts | as a data table from the chart's saved values | | as a data table |
 
+Charts get one caption line before their table in Markdown and text: their type, title and axis titles.
+
 Left out on purpose, because a reader of the document doesn't see them:
 - hidden text and text smaller than 2 pt;
 - deleted tracked changes and comments;
 - hidden sheets, rows and columns;
 - hidden slides, and slide-number and date placeholders.
 
-Excel values come from the values Excel saved with the file. A formula that was never calculated has no
+Excel values come from the values Excel saved with the file (`--formulas` adds each cell's formula). A formula that was never calculated has no
 saved value.
+
+### Colours, comments and edits (`--marks`)
+
+Plain output drops what formatting means: which points are highlighted, which rows are red, what a reviewer commented. `--marks` (MCP: `marks: true`) shows it; without it the output carries no marks.
+
+- **Word:** highlight, text colour, run shading, bold and italic; comments with the text they cover; tracked insertions and deletions with author and date; watermarks (`[watermark: DRAFT]`); link targets, picture alt text, equations as text.
+- **Excel:** cell fills and font colours (theme and indexed colours resolved, with a name), notes and threaded comments, the conditional formatting rule that gives a cell its fill, and dropdown lists, including lists that live on another sheet or in a defined name (the first 100 options, then `… (+N)`).
+- **PowerPoint:** comments with author, date and replies, text and shape fill colours (theme colours resolved through the slide, layout and master), highlights, bold and italic, the animation build order (`Animation order: 1. …; 2. …`) and video and audio clips.
+- Markdown gets inline HTML (`<mark data-color="yellow">`, `<ins>`, `<del>`), `[fill:FF0000 red]` after a cell and `[^c1]` comment notes; JSON gets `marks`, `cell_marks` and `comments`, and `formulas` with `--formulas`.
 
 ### Diagrams
 
@@ -660,7 +680,7 @@ A hierarchy (org chart) is a nested `-` list. Charts say what they are in JSON (
 axis titles, invisible helper series), and a Gantt chart (a stacked horizontal bar chart with an invisible
 first series of dates) is read as tasks with start, end and duration in the file's own date format.
 
-Diagrams are on by default. `--no-diagrams` gives the text as before 0.6.1; `--diagrams=strict` keeps only
+Diagrams are on by default. `--no-diagrams` gives the text as before 0.7.0; `--diagrams=strict` keeps only
 links the file states or that touch; `--diagrams=all` also keeps links found by position when unsure. The MCP
 tool takes `diagrams` (`on`, `strict`, `all`, `off`).
 
@@ -822,6 +842,8 @@ for page in &doc.pages {
 Large workbooks are read a sheet per thread on rayon's global thread pool (or the pool the call runs in);
 set `Options::parallel` to `false`, or build without the default `parallel` feature, to stay on the calling
 thread. The result is the same.
+
+`CellMark` (a cell's colours and comments, from `--marks`) stores its fill and font colour as `Rgb` and keeps its rare fields in `CellMore`, read through accessor methods; `Rgb`, `RgbHex` and `CellMore` are exported. This changed in 0.7.0 and is why the version moved from 0.6 to 0.7.
 
 ## Development
 

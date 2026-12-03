@@ -14,8 +14,8 @@ homepage.workspace = true
 same-file = "1"
 clap = { version = "4.6.9", features = ["derive"] }
 # Keep `version` equal to the workspace version (cargo-deny rejects path dependencies without one).
-fetlar = { path = "../crates/fetlar", version = "0.6.0" }
-fetlar-index = { path = "../crates/fetlar-index", version = "0.6.0" }
+fetlar = { path = "../crates/fetlar", version = "0.7.0" }
+fetlar-index = { path = "../crates/fetlar-index", version = "0.7.0" }
 mimalloc = { version = "0.1.52" }
 rayon = "1.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -46,7 +46,7 @@ name = "fetlar"
 path = "src/main.rs"
 
 [dev-dependencies]
-fetlar-cli = { path = ".", version = "0.6.0", features = ["test-hooks"] }
+fetlar-cli = { path = ".", version = "0.7.0", features = ["test-hooks"] }
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]

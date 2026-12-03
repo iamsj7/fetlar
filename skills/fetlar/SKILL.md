@@ -1,6 +1,6 @@
 ---
 name: fetlar
-description: Read Word, Excel and PowerPoint files (.docx .xlsx .pptx and their macro and template variants, old .xls, and .csv .tsv .html) as Markdown, plain text or JSON; write CSV, Excel (.xlsx) and Word (.docx) files and fill Word or Excel templates; compare two versions of a Word file, workbook or CSV; and search the user's indexed Office files, with the Fetlar tool. Use whenever a task needs the content of an Office file, for example to summarise, quote, translate or extract tables, numbers or speaker notes, or to feed documents to an AI or search pipeline; whenever the user asks what changed between two versions of a document or spreadsheet; whenever they want to find which of their files mentions something; and whenever a task should produce a spreadsheet, a CSV or a Word document, especially with Arabic or right-to-left text. Not for editing an existing Office file in place, and not for PDFs or images.
+description: Read Word, Excel and PowerPoint files (.docx .xlsx .pptx and their macro and template variants, old .xls, and .csv .tsv .html) as Markdown, plain text or JSON; write CSV, Excel (.xlsx) and Word (.docx) files and fill Word or Excel templates; compare two versions of a Word file, workbook or CSV; change one thing in a Word, Excel or PowerPoint file in place; and search the user's indexed Office files, with the Fetlar tool. Use whenever a task needs the content of an Office file, for example to summarise, quote, translate or extract tables, numbers or speaker notes, or to feed documents to an AI or search pipeline; whenever the user asks what changed between two versions of a document or spreadsheet; whenever they want to change a date, a figure or a word in an existing file without breaking the rest; whenever they want to find which of their files mentions something; and whenever a task should produce a spreadsheet, a CSV or a Word document, especially with Arabic or right-to-left text. Not for PDFs or images.
 ---
 
 # Fetlar: read and write Office files
@@ -14,14 +14,14 @@ never sends files anywhere. It does no OCR: text inside pictures is not read.
 
 ## Which way to call it
 
-- If the **MCP tools** `describe_office_file` and `read_office_file` are available, use them; `write_office_file` and `describe_write_format` write files (see Writing below), `fill_office_template` fills a template (see Templates below), `compare_office_files` says what changed between two files (see Comparing), and `search_office_files`, `index_status` and `index_add_folder` search the user's indexed files (see Searching).
+- If the **MCP tools** `describe_office_file` and `read_office_file` are available, use them; `write_office_file` and `describe_write_format` write files (see Writing below), `fill_office_template` fills a template (see Templates below), `compare_office_files` says what changed between two files (see Comparing), `edit_office_file` changes one thing in an existing file (see Editing in place), and `search_office_files`, `index_status` and `index_add_folder` search the user's indexed files (see Searching).
 - Otherwise run the **`fetlar` command** in a shell. Check it exists with `fetlar -V`.
 
 ## MCP tools
 
 1. `describe_office_file {path, hidden?, marks?}`: kind, pages (the Word document, each visible sheet or each visible
    slide) with titles, table counts and sizes. Call it first when a file may be large.
-2. `read_office_file {path, format?, pages?, notes?, slide_numbers?, hidden?, marks?, normalize?, offset?, max_chars?}`:
+2. `read_office_file {path, format?, pages?, notes?, slide_numbers?, hidden?, marks?, formulas?, diagrams?, normalize?, offset?, max_chars?}`:
    - `format`: `markdown` (default), `text` or `json`.
    - `pages`: e.g. `"2"` or `"1-3,7"`. Pages are sheets in Excel and slides in PowerPoint, numbered by
      position; slides or sheets without content are skipped. A Word document is one page.
@@ -31,9 +31,23 @@ never sends files anywhere. It does no OCR: text inside pictures is not read.
      user asks about hidden content, and say that the content was hidden.
    - `marks: true` shows what formatting and annotations say (next section). Use it whenever the user asks about
      colours, highlights, status, comments, tracked changes or dropdowns, instead of unzipping the file.
+   - `formulas: true` (Excel) shows each cell's formula after its value, `3 ⟨=SUM(A1:B1)⟩`, and JSON adds a `formulas` list to each table. Use it when the user asks how a number is calculated or whether a cell is typed or computed; do not rebuild formulas from the values. Old `.xls` formulas are not read.
+   - `diagrams`: flowcharts, connector diagrams and SmartArt are read as steps and links by default (see Diagrams). `"strict"` keeps only links the file states or that touch, `"all"` also keeps links found by position when unsure, `"off"` gives the scattered text.
    - `normalize: "llm"` removes Arabic diacritics, tatweel and invisible characters.
    - Output over `max_chars` (default 60,000) is cut, and the text says which `offset` to call next.
-     Prefer `pages` to paging through a huge workbook.
+     Prefer `pages` to paging through a huge workbook. Later parts of a cut result come from a cache, so paging is cheap.
+
+## Diagrams
+
+A flowchart, connector diagram or SmartArt comes out as numbered steps:
+
+```text
+1. Invoice received → 2
+2. Check against PO → 3
+3. ◇ Over 10,000? → No: 4 · Yes: 5
+```
+
+`n.` is the step, `→ n` a link (`Label: n` when it has a label), `— n` a link without direction, `◇` a decision, `⟨…⟩` a swimlane, and `≈ n` a link Fetlar found by position and the file does not state. Say so when you rely on a `≈` link, and do not invent links: `unresolved` in the JSON counts lines that could not be tied to two shapes. An org chart is a nested `-` list. In JSON a diagram is a block of type `diagram` with `nodes`, `edges` and `lanes`; a chart block may carry `chart` (`chart_type`, axis titles), and a Gantt chart is read as tasks with start, end and duration. Charts also get one caption line (type, title, axis titles) before their table. Shell: `--diagrams strict|all`, `--no-diagrams`.
 
 ## Colours, comments and edits (`marks`)
 
@@ -58,6 +72,8 @@ Plain output drops meaning that lives in formatting. When the user asks "what ar
   deletion has `start == end` and its text in `text`), a table has `cell_marks` (`{row, col, fill?, fill_name?,
   color?, rule?, link?, comments?, marks?}`), a page has `comments` (`{id, author, date, text, anchor?, cell?,
   reply_to?}`), and dropdowns and rules are blocks with `validation` or `conditional_format`.
+- PowerPoint with `marks`: comments with replies (`Author (date): text (on: "shape")`, `[^c1]` after the shape's text), text and shape colours as `<span data-text-color>` and `<mark data-fill>`, highlights, bold and italic, and the animation order as a note line (`Animation order: 1. Title; 2. Chart (with previous)`; JSON `animation`), plus video and audio clips (`media`: embedded or linked, never followed). Ask for the order in which things appear on a slide only with `marks`.
+- Word with `marks` also shows watermarks (`[watermark: DRAFT]`; JSON `watermark`). Excel dropdowns whose list is on another sheet or in a defined name show their options (the first 100, then `… (+N)`).
 - Check boxes (legacy form fields and content controls) always show their state as ☑ or ☐, with or without `marks`.
 
 ## Comparing two versions
@@ -66,7 +82,7 @@ Plain output drops meaning that lives in formatting. When the user asks "what ar
   line and the changes as JSON; when the result is cut, call again with the `offset` it gives.
 - Shell: `fetlar diff old.docx new.docx` (text), `-f markdown` or `-f json`. `--highlight-xlsx out.xlsx` writes a
   copy of the new workbook with changes coloured and a "Changes" sheet; `--report out.docx` writes the comparison as
-  a Word document. Neither ever overwrites the inputs.
+  a Word document (`--lang ar` writes it in Arabic, right to left). Neither ever overwrites the inputs.
 - Pairs that compare: Word with Word; .xlsx or .xls with .xlsx or .xls; .csv or .tsv with .csv or .tsv. PowerPoint is
   not supported yet; any other pair is refused: tell the user, do not compare the Markdown yourself instead.
 - Word changes come with the heading they are under, changed words marked, and moved paragraphs reported as moved.
@@ -74,6 +90,17 @@ Plain output drops meaning that lives in formatting. When the user asks "what ar
   changed. Formatting-only changes are left out unless `formatting` / `--formatting` is set.
 - Start the answer with the summary (how many changed, added, removed, moved), then the changes that matter to the
   user's question, each with where it is (heading, sheet and cell).
+
+## Editing in place
+
+Use it to change one thing in a real file (a date in a contract, a figure in a budget, a word on a slide) without rewriting the rest. Do not rebuild the file with the writers for this: the file's styles, formulas, comments and layout would be lost.
+
+- MCP: `edit_office_file {path, output, edits, overwrite?, track?, author?}`. It writes a NEW file (same kind and extension) inside the allowed folders and never changes `path`. `edits` is a list, applied in order: `{"op":"replace","find":"30 days","with":"45 days","expect":1}` (Word, PowerPoint; `slide` or `notes` limit it), `{"op":"set","cell":"Budget!C14","value":125000}` or `{"op":"set","cell":"B3","formula":"SUM(B1:B2)"}` (Excel; formula without `=`), `{"op":"insert_paragraph_after","find":...,"text":...}`, `{"op":"delete_paragraph","find":...}`, `{"op":"insert_row_after","find":...,"cells":[...]}`, `{"op":"comment","find":...,"text":...}`, `{"op":"accept_changes"}`, `{"op":"reject_changes"}` (Word).
+- Shell: `fetlar edit contract.docx --replace "30 days" "45 days" -o contract-v2.docx`, `fetlar edit budget.xlsx --set "Budget!C14=125000" --set "B3==SUM(B1:B2)" --in-place`, `fetlar edit deck.pptx --replace 2025 2026 --slide 4 -o deck-2026.pptx`, `--edits changes.json`, `--dry-run` to preview. Add `-f json` for a machine-readable report.
+- Word edits are TRACKED CHANGES (author "AI (Fetlar)" over MCP, "Fetlar" or `--author` in the shell) unless `track: false` / `--no-track`. Keep them tracked unless the user asks otherwise, and tell them to review the changes in Word. PowerPoint has no tracked changes; the report says the edit is direct.
+- Matching is exact and case-sensitive on the text people see, may cross runs of different formatting, and never crosses a paragraph. Use `expect` (`--expect N`) when you know how many matches there should be. All edits are all-or-nothing: if one cannot apply (no match, ambiguous, wrong `expect`), nothing is written and you get the reason; fix the text and call again.
+- The reply lists what each edit did and what a comparison finds between old and new; check it against what the user asked. Excel recalculates when the user opens the file, so values you set do not update dependent cells until then.
+- Macro files (`.docm`, `.xlsm`, `.pptm`) are refused over MCP: tell the user, and let them run `fetlar edit` themselves (it warns that macros are kept unchanged and not checked). A digitally signed file is refused unless the user chooses `--force`, which breaks the signature.
 
 ## Searching the user's files
 
@@ -84,6 +111,7 @@ Plain output drops meaning that lives in formatting. When the user asks "what ar
   file and the sheet, slide or section; open it with `read_office_file` (with `pages`) before quoting it.
 - `index_add_folder {path}` works only inside a folder the user allowed for AI tools; if it is refused, tell the user
   to allow one (`fetlar index mcp-allow FOLDER`) rather than trying another path.
+- A hit in a spreadsheet names the cell (`Budget!C14`), also for old `.xls` files. Indexing memory is bounded (512 MB by default; `fetlar index add FOLDER --memory-mb MB` or `FETLAR_INDEX_MEMORY_MB`).
 - Shell: `fetlar search budget 2026`, `fetlar search "exact phrase" --type docx,xlsx`, `--json` for tools.
   `fetlar index status` shows what is indexed.
 
@@ -171,7 +199,11 @@ fetlar deck.pptx -t json              # pages and typed blocks; tables as rows
 fetlar deck.pptx --no-notes           # without speaker notes
 fetlar deck.pptx --slide-numbers      # with the slide numbers the slides show
 fetlar budget.xlsx --hidden           # also hidden sheets, rows and columns (and hidden slides, Word hidden text)
-fetlar plan.docx --marks              # highlights, colours, cell fills, comments, tracked changes, dropdowns
+fetlar plan.docx --marks              # highlights, colours, cell fills, comments, tracked changes, dropdowns, watermarks
+fetlar budget.xlsx --formulas         # each cell's formula after its value
+fetlar deck.pptx --marks              # comments, colours, animation order
+fetlar flow.pptx --diagrams strict    # only links the file states (default: on; --no-diagrams turns it off)
+fetlar edit budget.xlsx --set "Budget!C14=125000" -o budget-v2.xlsx   # change one cell (see Editing in place)
 fetlar letter.docx --normalize llm    # cleaner Arabic for models
 fetlar huge.xlsx --max-cells 200000   # read fewer cells; the rest is cut off with a note
 fetlar report.docx -o report.md       # write to a file
