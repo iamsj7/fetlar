@@ -735,3 +735,86 @@ fn real_fixtures_stay_well_formed_and_accept_equals_plain() {
     }
     assert!(n >= 3, "fixtures tested: {n}");
 }
+
+// ---- Hostile nesting (review I2): refused quickly, never a stack overflow or a quadratic walk ----
+
+fn nested(open: &str, close: &str, n: usize, inner: &str) -> String {
+    let mut s = String::with_capacity((open.len() + close.len()) * n + inner.len());
+    for _ in 0..n {
+        s.push_str(open);
+    }
+    s.push_str(inner);
+    for _ in 0..n {
+        s.push_str(close);
+    }
+    s
+}
+
+const HELLO: &str = "<w:r><w:t>hello</w:t></w:r>";
+
+fn refused_fast(body: &str, edits: &[Edit]) {
+    let d = docx(body);
+    let start = std::time::Instant::now();
+    let err = edit(&d, None, edits, &opts()).unwrap_err().to_string();
+    // Debug builds are slow; a release build answers these in well under a second.
+    assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    assert!(err.contains("nested more than"), "{err}");
+}
+
+#[test]
+fn deeply_nested_hyperlinks_are_refused() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        nested("<w:hyperlink>", "</w:hyperlink>", 1_000_000, HELLO)
+    );
+    refused_fast(&body, &[replace("hello", "bye")]);
+}
+
+#[test]
+fn deeply_nested_insertions_are_refused_for_accept_and_comment() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        nested(
+            r#"<w:ins w:id="1" w:author="a">"#,
+            "</w:ins>",
+            500_000,
+            HELLO
+        )
+    );
+    refused_fast(&body, &[Edit::AcceptChanges]);
+    refused_fast(
+        &body,
+        &[Edit::Comment {
+            find: "hello".into(),
+            text: "x".into(),
+        }],
+    );
+}
+
+#[test]
+fn deeply_nested_content_controls_are_refused() {
+    let body = nested(
+        &format!("<w:sdt><w:sdtContent><w:p>{HELLO}"),
+        "</w:p></w:sdtContent></w:sdt>",
+        40_000,
+        "",
+    );
+    refused_fast(&body, &[replace("hello", "bye")]);
+}
+
+#[test]
+fn ordinary_nesting_is_still_edited() {
+    let body = format!(
+        "<w:p>{}</w:p>",
+        nested("<w:hyperlink>", "</w:hyperlink>", 100, HELLO)
+    );
+    let (_, out, rep) = run(&body, &[replace("hello", "bye")], &plain_opts());
+    assert_eq!(rep.applied[0].count, 1);
+    assert!(read_md(&out, false).contains("bye"));
+    let body = format!(
+        "<w:p>{}</w:p>",
+        nested(r#"<w:ins w:id="1" w:author="a">"#, "</w:ins>", 100, HELLO)
+    );
+    let (_, out, _) = run(&body, &[Edit::AcceptChanges], &opts());
+    assert!(!part(&out, "word/document.xml").contains("<w:ins"));
+}

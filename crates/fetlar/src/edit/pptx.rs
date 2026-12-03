@@ -202,7 +202,7 @@ fn replace_part(
     with: &str,
 ) -> Result<(usize, Option<String>)> {
     let src = ctx.text(part)?;
-    let doc = parse_xml(&src)?;
+    let doc = ctx.parse(part, &src)?;
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     let mut count = 0;
     for (k, p) in doc

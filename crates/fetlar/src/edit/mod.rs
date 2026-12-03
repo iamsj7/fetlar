@@ -268,6 +268,38 @@ impl Ctx<'_> {
         Ok(())
     }
 
+    /// A part parsed for editing. A part with elements nested deeper than [`max_depth`] is refused: the
+    /// editor walks paragraphs, containers and tracked changes recursively, and a hostile file can nest them
+    /// millions deep.
+    pub fn parse<'t>(&self, name: &str, text: &'t str) -> Result<roxmltree::Document<'t>> {
+        let doc = crate::pkg::parse_xml(text)?;
+        let max = max_depth(&self.opts.limits);
+        // Ids are given in document order, a parent's before its children's.
+        let mut depth: Vec<u32> = Vec::new();
+        for (k, n) in doc.descendants().enumerate() {
+            if k % 65_536 == 0 {
+                self.tick()?;
+            }
+            let d = n
+                .parent()
+                .and_then(|p| depth.get(p.id().get_usize()).copied())
+                .map_or(0, |d| d + u32::from(n.is_element()));
+            let at = n.id().get_usize();
+            if depth.len() <= at {
+                depth.resize(at + 1, 0);
+            }
+            if let Some(slot) = depth.get_mut(at) {
+                *slot = d;
+            }
+            if d as usize > max {
+                return Err(invalid(format!(
+                    "{name} has elements nested more than {max} deep, too deeply to edit in place"
+                )));
+            }
+        }
+        Ok(doc)
+    }
+
     /// The largest `id="N"` in the parts (after the changes so far).
     pub fn max_id(&mut self, parts: &[String]) -> Result<u32> {
         let mut m = 0;
@@ -279,6 +311,15 @@ impl Ctx<'_> {
         }
         Ok(m)
     }
+}
+
+/// How deep the elements of a part may nest to be edited: as deep as the reader follows them (inline content
+/// to 256 levels, block content to four elements per level of `Limits::max_nesting`).
+pub(crate) fn max_depth(limits: &Limits) -> usize {
+    limits
+        .max_nesting
+        .saturating_mul(4)
+        .max(crate::docx::MAX_INLINE_DEPTH)
 }
 
 /// Apply `edits` to an Office file and return the new file and what was done.

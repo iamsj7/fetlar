@@ -8,7 +8,7 @@ use super::xmlx::{
 };
 use super::{places, Applied, Ctx, Edit};
 use crate::error::{invalid, Result};
-use crate::pkg::{parse_xml, MC, W};
+use crate::pkg::{MC, W};
 use roxmltree::{Document, Node, NodeId};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -140,21 +140,38 @@ fn run_texts<'a>(items: &'a [Item]) -> Vec<RunText<'a>> {
         .collect()
 }
 
+/// The paragraphs of a part in document order, split by whether they are in `mc:Fallback`, in one pass.
+fn split_paragraphs<'a, 'i>(doc: &'a Document<'i>) -> (Vec<Node<'a, 'i>>, Vec<Node<'a, 'i>>) {
+    let (mut main, mut fallback) = (Vec::new(), Vec::new());
+    // Ids are given in document order, a parent's before its children's: whether each node is inside a
+    // Fallback, from its parent's answer.
+    let mut inside: Vec<bool> = Vec::new();
+    for n in doc.descendants() {
+        let here = n.parent().is_some_and(|p| {
+            is(&p, MC, "Fallback") || inside.get(p.id().get_usize()).copied().unwrap_or(false)
+        });
+        let at = n.id().get_usize();
+        if inside.len() <= at {
+            inside.resize(at + 1, false);
+        }
+        if let Some(slot) = inside.get_mut(at) {
+            *slot = here;
+        }
+        if is(&n, W, "p") {
+            if here {
+                fallback.push(n);
+            } else {
+                main.push(n);
+            }
+        }
+    }
+    (main, fallback)
+}
+
 /// Every paragraph of a part in document order, not counting the second copy of a text box that Word keeps
 /// for older readers.
 fn paragraphs<'a, 'i>(doc: &'a Document<'i>) -> Vec<Node<'a, 'i>> {
-    doc.descendants()
-        .filter(|n| is(n, W, "p"))
-        .filter(|n| !n.ancestors().any(|a| is(&a, MC, "Fallback")))
-        .collect()
-}
-
-/// The paragraphs of the second copy of text boxes (`mc:Fallback`, drawn as VML), which Word 2007 shows.
-fn fallback_paragraphs<'a, 'i>(doc: &'a Document<'i>) -> Vec<Node<'a, 'i>> {
-    doc.descendants()
-        .filter(|n| is(n, W, "p"))
-        .filter(|n| n.ancestors().any(|a| is(&a, MC, "Fallback")))
-        .collect()
+    split_paragraphs(doc).0
 }
 
 fn paragraph_has(src: &str, p: Node, find: &str) -> bool {
@@ -561,14 +578,14 @@ fn replace_part(
     let mut todo: Option<HashSet<usize>> = None;
     let mut hits: Hits = Vec::new();
     for _pass in 0..64 {
-        let doc = parse_xml(&text)?;
+        let doc = ctx.parse(part, &text)?;
         let px = prefix_of(&doc.root_element(), W);
-        let paras = paragraphs(&doc);
+        let (paras, fallback) = split_paragraphs(&doc);
         let real = paras.len();
         // The Fallback copy of a text box is edited with the Choice copy, so both read the same; its
         // matches are not counted, and it gets indexes after the real paragraphs.
         let mut all = paras;
-        all.extend(fallback_paragraphs(&doc));
+        all.extend(fallback);
         let mut cands: Vec<(usize, Range<usize>, String, usize)> = Vec::new();
         for (idx, p) in all.iter().enumerate() {
             if idx % 64 == 0 {
@@ -682,7 +699,7 @@ fn paragraph_hits(ctx: &mut Ctx, parts: &[WPart], find: &str) -> Result<Vec<(usi
     let mut hits = Vec::new();
     for (pi, part) in parts.iter().enumerate() {
         let text = ctx.text(&part.name)?;
-        let doc = parse_xml(&text)?;
+        let doc = ctx.parse(&part.name, &text)?;
         for (idx, p) in paragraphs(&doc).iter().enumerate() {
             if idx % 64 == 0 {
                 ctx.tick()?;
@@ -810,7 +827,7 @@ fn insert_paragraph(
         return Ok(());
     };
     let src = ctx.text(&part.name)?;
-    let doc = parse_xml(&src)?;
+    let doc = ctx.parse(&part.name, &src)?;
     let px = prefix_of(&doc.root_element(), W);
     let paras = paragraphs(&doc);
     let p = *paras
@@ -932,7 +949,7 @@ fn delete_paragraph(ctx: &mut Ctx, parts: &[WPart], n: usize, find: &str) -> Res
         return Ok(());
     };
     let src = ctx.text(&part.name)?;
-    let doc = parse_xml(&src)?;
+    let doc = ctx.parse(&part.name, &src)?;
     let px = prefix_of(&doc.root_element(), W);
     let paras = paragraphs(&doc);
     let p = *paras
@@ -980,7 +997,7 @@ fn unique_row(ctx: &mut Ctx, parts: &[WPart], n: usize, find: &str) -> Result<(u
     let mut found: Vec<(usize, usize)> = Vec::new();
     for (pi, part) in parts.iter().enumerate() {
         let text = ctx.text(&part.name)?;
-        let doc = parse_xml(&text)?;
+        let doc = ctx.parse(&part.name, &text)?;
         let rows: Vec<Node> = doc
             .descendants()
             .filter(|r| is(r, W, "tr"))
@@ -1032,7 +1049,7 @@ fn insert_row(
         return Ok(());
     };
     let src = ctx.text(&part.name)?;
-    let doc = parse_xml(&src)?;
+    let doc = ctx.parse(&part.name, &src)?;
     let px = prefix_of(&doc.root_element(), W);
     let tr = doc
         .descendants()
@@ -1206,7 +1223,7 @@ fn add_comment_part(ctx: &mut Ctx, main: &str, id: u32, text: &str) -> Result<()
     match existing.filter(|c| ctx.has(c)) {
         Some(name) => {
             let src = ctx.text(&name)?;
-            let doc = parse_xml(&src)?;
+            let doc = ctx.parse(&name, &src)?;
             let root = doc.root_element();
             let px = prefix_of(&root, W);
             let comment = body_of(&px);
@@ -1306,7 +1323,7 @@ fn comment(
         .first()
         .ok_or_else(|| invalid("Not a Word file (no main part)"))?;
     let src = ctx.text(&part.name)?;
-    let doc = parse_xml(&src)?;
+    let doc = ctx.parse(&part.name, &src)?;
     let px = prefix_of(&doc.root_element(), W);
     let paras = paragraphs(&doc);
     let mut target = None;
@@ -1601,7 +1618,7 @@ fn resolve(ctx: &mut Ctx, parts: &[WPart], accept: bool) -> Result<usize> {
     for part in parts {
         ctx.tick()?;
         let src = ctx.text(&part.name)?;
-        let doc = parse_xml(&src)?;
+        let doc = ctx.parse(&part.name, &src)?;
         let root = doc.root_element();
         let mut has: HashSet<NodeId> = HashSet::new();
         let mut count = 0;

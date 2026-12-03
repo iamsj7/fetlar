@@ -21,7 +21,7 @@ use std::sync::Arc;
 /// Runs smaller than 2 pt are invisible in practice (a hidden-text trick); skipped.
 const MIN_RUN_HALF_PT: i64 = 4;
 /// Inline nesting deeper than this is not followed (malicious files).
-const MAX_INLINE_DEPTH: usize = 256;
+pub(crate) const MAX_INLINE_DEPTH: usize = 256;
 /// Comment ranges open at once, and marks kept in a whole document (a hostile file can open any number).
 const MAX_OPEN_COMMENTS: usize = 256;
 const MAX_MARKS: usize = 200_000;

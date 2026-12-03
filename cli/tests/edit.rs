@@ -446,3 +446,27 @@ fn macro_file_edits_with_a_warning() {
     let o = fetlar(&d, &["in.docx", "--replace", "30", "45", "-o", "out.docx"]);
     assert!(!err(&o).contains("macros"), "{}", err(&o));
 }
+
+#[test]
+fn cli_deep_nesting_is_refused_and_the_file_is_left_alone() {
+    let d = temp("deep");
+    let f = d.join("in.docx");
+    let n = 1_000_000;
+    let body = format!(
+        "<w:p>{}<w:r><w:t>hello</w:t></w:r>{}</w:p>",
+        "<w:hyperlink>".repeat(n),
+        "</w:hyperlink>".repeat(n)
+    );
+    docx(&f, &body, &[]);
+    let before = std::fs::read(&f).unwrap();
+    for args in [
+        &["in.docx", "--replace", "hello", "bye", "--in-place"][..],
+        &["in.docx", "--accept-changes", "--in-place"][..],
+    ] {
+        let o = fetlar(&d, args);
+        assert_eq!(o.status.code(), Some(65), "{}", err(&o));
+        assert!(err(&o).contains("nested more than"), "{}", err(&o));
+        assert_eq!(std::fs::read(&f).unwrap(), before);
+        assert_eq!(names(&d), ["in.docx"]);
+    }
+}
