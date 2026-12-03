@@ -3,7 +3,7 @@
 use std::io::{Cursor, Read, Write};
 use std::sync::OnceLock;
 
-use fetlar::{Limits, MdTables, Normalize, Options, RenderOptions};
+use fetlar::{DiagramMode, Limits, MdTables, Normalize, Options, RenderOptions};
 use zip::write::SimpleFileOptions;
 
 /// Small limits, so the fuzzer spends its time in the parsers rather than on huge expansions.
@@ -15,6 +15,7 @@ pub fn options() -> Options {
             max_cells: 20_000,
             max_pages: 32,
             max_nesting: 16,
+            max_formula_mb: 4,
         },
         images: true,
         max_images: 16,
@@ -24,6 +25,9 @@ pub fn options() -> Options {
         hidden: true,
         // On, so the fuzzer also covers colours, comments and tracked changes (--marks).
         marks: true,
+        // On, so the fuzzer also covers formulas (--formulas) and the widest diagram reading (--diagrams all).
+        formulas: true,
+        diagrams: DiagramMode::All,
         deadline: None,
         // One thread: crashes reproduce on the fuzzer's thread.
         parallel: false,
@@ -49,6 +53,7 @@ fn render_all(doc: fetlar::Result<fetlar::Document>) {
             let o = RenderOptions {
                 normalize,
                 md_tables,
+                formulas: true,
             };
             let _ = doc.to_markdown(&o);
             if md_tables == MdTables::Auto {
