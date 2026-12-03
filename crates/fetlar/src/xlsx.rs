@@ -1361,12 +1361,10 @@ impl<'p> Xlsx<'p> {
                 if let Some(tee) = tee {
                     if (cell.has_f || !val.is_empty()) && !hidden_cols.contains(&cc) {
                         tee.push(TeeCell {
-                            row: *r,
-                            col: cc,
+                            at: u32::try_from(*r + 1).ok().zip(u32::try_from(cc + 1).ok()),
                             value: val.clone(),
-                            formula: cell
-                                .has_f
-                                .then(|| (strip(&cell.f).to_string(), cell.f_si.is_some())),
+                            formula: cell.has_f.then(|| strip(&cell.f).into()),
+                            shared: cell.f_si.is_some(),
                         });
                     }
                 }
