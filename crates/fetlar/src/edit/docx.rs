@@ -60,7 +60,7 @@ fn off(n: &Node) -> bool {
 
 /// A run is a leaf when it holds one `w:t` and nothing but properties; hidden text and anything with a
 /// picture, tab, break or field code is a barrier; a run with no content is nothing.
-fn classify<'a, 'i>(src: &'a str, r: Node<'a, 'i>) -> Option<Item<'a, 'i>> {
+fn classify<'a, 'i>(src: &'a str, r: Node<'a, 'i>, hs: &HashSet<String>) -> Option<Item<'a, 'i>> {
     let mut t: Option<Node> = None;
     let mut rpr: Option<Node> = None;
     let mut other = false;
@@ -87,10 +87,15 @@ fn classify<'a, 'i>(src: &'a str, r: Node<'a, 'i>) -> Option<Item<'a, 'i>> {
     }
     let t = t?;
     if let Some(p) = rpr {
-        let hidden = p
-            .children()
-            .any(|c| (is(&c, W, "vanish") || is(&c, W, "specVanish")) && !off(&c));
-        if hidden {
+        let spec = p.children().any(|c| is(&c, W, "specVanish") && !off(&c));
+        // The run's own `vanish` decides; without one, its character style does (as the reader reads it).
+        let vanish = match p.children().find(|c| is(c, W, "vanish")) {
+            Some(v) => !off(&v),
+            None => child(&p, W, "rStyle")
+                .and_then(|s| s.attribute((W, "val")))
+                .is_some_and(|s| hs.contains(s)),
+        };
+        if spec || vanish {
             return Some(Item::Barrier);
         }
     }
@@ -101,21 +106,26 @@ fn classify<'a, 'i>(src: &'a str, r: Node<'a, 'i>) -> Option<Item<'a, 'i>> {
     }))
 }
 
-fn collect<'a, 'i>(src: &'a str, n: Node<'a, 'i>, out: &mut Vec<Item<'a, 'i>>) {
+fn collect<'a, 'i>(
+    src: &'a str,
+    n: Node<'a, 'i>,
+    hs: &HashSet<String>,
+    out: &mut Vec<Item<'a, 'i>>,
+) {
     for c in n.children().filter(Node::is_element) {
         if c.tag_name().namespace() != Some(W) {
             continue;
         }
         let name = local(&c);
         if name == "r" {
-            if let Some(i) = classify(src, c) {
+            if let Some(i) = classify(src, c, hs) {
                 out.push(i);
             }
         } else if CONTAINERS.contains(&name) {
-            collect(src, c, out);
+            collect(src, c, hs, out);
         } else if name == "sdt" {
             for s in c.children().filter(|s| is(s, W, "sdtContent")) {
-                collect(src, s, out);
+                collect(src, s, hs, out);
             }
         } else if matches!(name, "oMath" | "oMathPara" | "pict" | "object" | "ruby") {
             out.push(Item::Barrier);
@@ -124,9 +134,9 @@ fn collect<'a, 'i>(src: &'a str, n: Node<'a, 'i>, out: &mut Vec<Item<'a, 'i>>) {
     }
 }
 
-fn scan<'a, 'i>(src: &'a str, p: Node<'a, 'i>) -> Vec<Item<'a, 'i>> {
+fn scan<'a, 'i>(src: &'a str, p: Node<'a, 'i>, hs: &HashSet<String>) -> Vec<Item<'a, 'i>> {
     let mut v = Vec::new();
-    collect(src, p, &mut v);
+    collect(src, p, hs, &mut v);
     v
 }
 
@@ -174,8 +184,8 @@ fn paragraphs<'a, 'i>(doc: &'a Document<'i>) -> Vec<Node<'a, 'i>> {
     split_paragraphs(doc).0
 }
 
-fn paragraph_has(src: &str, p: Node, find: &str) -> bool {
-    let items = scan(src, p);
+fn paragraph_has(src: &str, p: Node, find: &str, hs: &HashSet<String>) -> bool {
+    let items = scan(src, p, hs);
     !runs::find_in_runs(&run_texts(&items), find).is_empty()
 }
 
@@ -444,6 +454,70 @@ fn word_parts(ctx: &Ctx) -> Result<(String, Vec<WPart>)> {
     Ok((main, parts))
 }
 
+/// The styles that hide their text (`w:vanish` in the style or the styles it is based on, the nearest
+/// one deciding), as the reader resolves a run's character style.
+fn hidden_styles(ctx: &mut Ctx, main: &str) -> Result<HashSet<String>> {
+    let Some(part) = ctx.pkg.rel_of_type(main, "styles")? else {
+        return Ok(HashSet::new());
+    };
+    if !ctx.has(&part) {
+        return Ok(HashSet::new());
+    }
+    let text = ctx.text(&part)?;
+    let doc = crate::pkg::parse_xml(&text)?;
+    // Each style's own vanish and the style it is based on.
+    let mut own: HashMap<&str, (Option<bool>, Option<&str>)> = HashMap::new();
+    for st in doc.descendants().filter(|n| is(n, W, "style")) {
+        let Some(sid) = st.attribute((W, "styleId")).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let vanish = child(&st, W, "rPr")
+            .and_then(|r| child(&r, W, "vanish"))
+            .map(|v| !off(&v));
+        let based = child(&st, W, "basedOn").and_then(|b| b.attribute((W, "val")));
+        own.entry(sid).or_insert((vanish, based));
+    }
+    // Resolved once per style: a chain is walked until a style already known, so the work is linear.
+    let mut known: HashMap<&str, bool> = HashMap::new();
+    for (k, start) in own.keys().copied().enumerate() {
+        if k % 1024 == 0 {
+            ctx.tick()?;
+        }
+        let mut chain: Vec<&str> = Vec::new();
+        let mut on_chain: HashSet<&str> = HashSet::new();
+        let mut cur = Some(start);
+        let mut answer = false;
+        while let Some(s) = cur {
+            if let Some(v) = known.get(s) {
+                answer = *v;
+                break;
+            }
+            // A style based on itself, directly or not: the chain ends.
+            if !on_chain.insert(s) {
+                break;
+            }
+            let Some((vanish, based)) = own.get(s) else {
+                break;
+            };
+            chain.push(s);
+            if let Some(v) = vanish {
+                answer = *v;
+                break;
+            }
+            cur = *based;
+        }
+        // Styles below the one that decided take its answer (none of them has a vanish of its own).
+        for s in chain {
+            known.insert(s, answer);
+        }
+    }
+    Ok(known
+        .into_iter()
+        .filter(|(_, v)| *v)
+        .map(|(k, _)| k.to_string())
+        .collect())
+}
+
 pub(super) fn apply(ctx: &mut Ctx, edits: &[Edit]) -> Result<()> {
     let (main, parts) = word_parts(ctx)?;
     let mut names: Vec<String> = parts.iter().map(|p| p.name.clone()).collect();
@@ -451,6 +525,7 @@ pub(super) fn apply(ctx: &mut Ctx, edits: &[Edit]) -> Result<()> {
         names.push(c);
     }
     ctx.last_id = ctx.max_id(&names)?;
+    ctx.hidden_styles = hidden_styles(ctx, &main)?;
     for (i, e) in edits.iter().enumerate() {
         ctx.tick()?;
         let n = i + 1;
@@ -509,7 +584,7 @@ fn replace_para(
     find: &str,
     with: &str,
 ) -> Result<Option<(String, usize)>> {
-    let items = scan(src, p);
+    let items = scan(src, p, &ctx.hidden_styles);
     let spans = runs::find_in_runs(&run_texts(&items), find);
     if spans.is_empty() {
         return Ok(None);
@@ -704,7 +779,7 @@ fn paragraph_hits(ctx: &mut Ctx, parts: &[WPart], find: &str) -> Result<Vec<(usi
             if idx % 64 == 0 {
                 ctx.tick()?;
             }
-            if paragraph_has(&text, *p, find) {
+            if paragraph_has(&text, *p, find, &ctx.hidden_styles) {
                 hits.push((pi, idx));
             }
         }
@@ -833,7 +908,7 @@ fn insert_paragraph(
     let p = *paras
         .get(idx)
         .ok_or_else(|| invalid("The paragraph moved while editing"))?;
-    let items = scan(&src, p);
+    let items = scan(&src, p, &ctx.hidden_styles);
     let rpr = items.iter().find_map(|i| match i {
         Item::Leaf(l) => Some(l.rpr),
         Item::Barrier => None,
@@ -1009,7 +1084,7 @@ fn unique_row(ctx: &mut Ctx, parts: &[WPart], n: usize, find: &str) -> Result<(u
                 ctx.tick()?;
             }
             if let Some(tr) = p.ancestors().find(|a| is(a, W, "tr")) {
-                if !seen.contains(&tr.id()) && paragraph_has(&text, *p, find) {
+                if !seen.contains(&tr.id()) && paragraph_has(&text, *p, find, &ctx.hidden_styles) {
                     seen.insert(tr.id());
                 }
             }
@@ -1128,10 +1203,12 @@ fn insert_row(
         let first_p = child(tc, W, "p");
         let ppr = first_p.and_then(|p| child(&p, W, "pPr"));
         let rpr = first_p.and_then(|p| {
-            scan(&src, p).into_iter().find_map(|i| match i {
-                Item::Leaf(l) => Some(l.rpr),
-                Item::Barrier => None,
-            })
+            scan(&src, p, &ctx.hidden_styles)
+                .into_iter()
+                .find_map(|i| match i {
+                    Item::Leaf(l) => Some(l.rpr),
+                    Item::Barrier => None,
+                })
         });
         let rpr = rpr.flatten();
         let mark = if track {
@@ -1331,7 +1408,7 @@ fn comment(
         if idx % 64 == 0 {
             ctx.tick()?;
         }
-        let items = scan(&src, *p);
+        let items = scan(&src, *p, &ctx.hidden_styles);
         let spans = runs::find_in_runs(&run_texts(&items), find);
         if let Some(first) = spans.first() {
             target = Some((idx, *p, items, *first));

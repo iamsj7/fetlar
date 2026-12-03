@@ -202,6 +202,8 @@ pub(crate) struct Ctx<'a> {
     pub date: String,
     pub applied: Vec<Applied>,
     pub notes: Vec<String>,
+    /// Word: the styles that hide their text.
+    pub hidden_styles: HashSet<String>,
 }
 
 impl Ctx<'_> {
@@ -380,6 +382,7 @@ pub fn edit(
         date: opts.date.clone().unwrap_or_else(xmlx::now_utc),
         applied: Vec::new(),
         notes: Vec::new(),
+        hidden_styles: HashSet::new(),
     };
     let tracked = match kind {
         Kind::Docx => {

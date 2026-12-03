@@ -818,3 +818,39 @@ fn ordinary_nesting_is_still_edited() {
     let (_, out, _) = run(&body, &[Edit::AcceptChanges], &opts());
     assert!(!part(&out, "word/document.xml").contains("<w:ins"));
 }
+
+#[test]
+fn text_hidden_by_a_character_style_is_not_matched() {
+    let styles = format!(
+        r#"<w:styles xmlns:w="{W}"><w:style w:type="character" w:styleId="Secret"><w:rPr><w:vanish/></w:rPr></w:style><w:style w:type="character" w:styleId="Below"><w:basedOn w:val="Secret"/></w:style><w:style w:type="character" w:styleId="Shown"><w:basedOn w:val="Secret"/><w:rPr><w:vanish w:val="0"/></w:rPr></w:style><w:style w:type="character" w:styleId="Loop"><w:basedOn w:val="Loop"/></w:style></w:styles>"#
+    );
+    let make = |style: &str| {
+        package(&[
+            (
+                "_rels/.rels",
+                rels(&[rel("r1", "officeDocument", "word/document.xml")]),
+            ),
+            (
+                "word/document.xml",
+                format!(
+                    r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:rPr><w:rStyle w:val="{style}"/></w:rPr><w:t>code 1234</w:t></w:r></w:p></w:body></w:document>"#
+                ),
+            ),
+            (
+                "word/_rels/document.xml.rels",
+                rels(&[rel("s1", "styles", "styles.xml")]),
+            ),
+            ("word/styles.xml", styles.clone()),
+        ])
+    };
+    for hidden in ["Secret", "Below"] {
+        let e = edit(&make(hidden), None, &[replace("1234", "0000")], &opts())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("no match"), "{hidden}: {e}");
+    }
+    for shown in ["Shown", "Loop", "Missing"] {
+        let (out, _) = edit(&make(shown), None, &[replace("1234", "0000")], &opts()).unwrap();
+        assert!(read_md(&out, true).contains("0000"), "{shown}");
+    }
+}
