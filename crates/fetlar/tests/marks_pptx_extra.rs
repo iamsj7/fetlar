@@ -264,3 +264,41 @@ fn slide_colour_map_override_is_applied() {
     let m = md(&read_bytes(deck(&body, keep, &slide_rels, &parts), &marks()).unwrap());
     assert!(m.contains("data-text-color=\"1F2937"), "{m}");
 }
+
+#[test]
+fn nested_timing_scan_is_linear() {
+    // Thousands of nested entrance effects with no target, the target only at the very bottom.
+    let depth = 900;
+    let open = r#"<p:cTn id="1" presetClass="entr" nodeType="clickEffect"><p:childTnLst>"#;
+    let close = "</p:childTnLst></p:cTn>";
+    let inner = r#"<p:spTgt spid="2"/>"#;
+    let t = format!(
+        "<p:timing><p:tnLst><p:par>{}</p:par></p:tnLst></p:timing>",
+        format!("{}{inner}{}", open.repeat(depth), close.repeat(depth)).repeat(40)
+    );
+    let body = shape("2", "Body", 0, "One");
+    let start = std::time::Instant::now();
+    let j = json(&read_bytes(deck(&body, &t, &[], &[]), &marks()).unwrap());
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    let blocks = j["pages"][0]["blocks"].as_array().unwrap();
+    let a = blocks
+        .iter()
+        .find(|b| b.get("animation").is_some())
+        .unwrap();
+    assert!(a["animation"].as_array().unwrap().len() <= 500);
+}
+
+#[test]
+fn many_shapes_names_bounded() {
+    // Many shapes with the same id and a long text each: the text is read for the first one only, and
+    // never in full.
+    let long = "word ".repeat(2_000);
+    let one = shape("2", "Dup", 0, &long);
+    let body = one.repeat(300);
+    let t = timing(&effect("clickEffect", "2", None));
+    let start = std::time::Instant::now();
+    let m = md(&read_bytes(deck(&body, &t, &[], &[]), &marks()).unwrap());
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    let line = m.lines().find(|l| l.contains("Animation order")).unwrap();
+    assert!(line.chars().count() < 200, "{line}");
+}

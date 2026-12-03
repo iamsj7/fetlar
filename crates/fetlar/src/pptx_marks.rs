@@ -613,65 +613,123 @@ fn last_segment(part: &str) -> &str {
     part.rsplit('/').next().unwrap_or(part)
 }
 
+/// An entrance effect met in the timing tree: its first target (shape id, paragraph) and how it starts.
+type Slot<'a> = (Option<(String, Option<usize>)>, &'a str);
+
 /// The slide's entrance animations in play order (`p:timing`), one step per effect: the shape (by name and
-/// the start of its text), how it starts, and the paragraph when it builds by paragraph.
+/// the start of its text), how it starts, and the paragraph when it builds by paragraph. Both walks share one
+/// node budget, and each part of the tree is visited once.
 fn animation_steps(root: Node, tree: Node) -> Vec<AnimStep> {
     let Some(timing) = child(root, P, "timing") else {
         return Vec::new();
     };
+    let mut budget = MAX_TIMING_NODES;
     let mut shapes: HashMap<&str, (String, Option<String>)> = HashMap::new();
-    for n in tree.descendants().take(MAX_TIMING_NODES) {
-        if !is(n, P, "cNvPr") || n.ancestors().any(|a| a.tag_name().name() == "Fallback") {
+    for n in tree.descendants() {
+        if budget == 0 {
+            break;
+        }
+        budget -= 1;
+        if !is(n, P, "cNvPr") {
             continue;
         }
         let Some(id) = n.attribute("id") else {
             continue;
         };
+        if shapes.contains_key(id) || n.ancestors().any(|a| a.tag_name().name() == "Fallback") {
+            continue;
+        }
         let words = n
             .parent()
             .and_then(|p| p.parent())
             .filter(|sp| is(*sp, P, "sp"))
-            .map(|sp| iter(sp, A, "t").map(text).collect::<String>())
-            .map(|t| shown(&t, MAX_SHOWN))
+            .map(|sp| {
+                // Only the start of the text is wanted: stop reading once there is enough.
+                let mut t = String::new();
+                for piece in iter(sp, A, "t").take(MAX_SHOWN * 4) {
+                    t.push_str(text(piece));
+                    if t.chars().count() > MAX_SHOWN * 4 {
+                        break;
+                    }
+                }
+                shown(&t, MAX_SHOWN)
+            })
             .filter(|t| has_text(t));
-        shapes
-            .entry(id)
-            .or_insert_with(|| (shown(n.attribute("name").unwrap_or(""), MAX_SHOWN), words));
+        shapes.insert(
+            id,
+            (shown(n.attribute("name").unwrap_or(""), MAX_SHOWN), words),
+        );
     }
-    let mut steps = Vec::new();
-    for ctn in timing.descendants().take(MAX_TIMING_NODES) {
-        if steps.len() >= MAX_ANIM_STEPS {
+    // One walk over the timing tree. Each entrance effect is a slot; the first target inside the nearest
+    // enclosing effect fills it.
+    let mut slots: Vec<Slot> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    let mut stack: Vec<(Node, bool)> = vec![(timing, false)];
+    while let Some((n, closing)) = stack.pop() {
+        if budget == 0 {
             break;
         }
-        if !is(ctn, P, "cTn") || ctn.attribute("presetClass") != Some("entr") {
-            continue;
+        budget -= 1;
+        if !closing {
+            stack.push((n, true));
+            stack.extend(
+                n.children()
+                    .rev()
+                    .filter(Node::is_element)
+                    .map(|c| (c, false)),
+            );
         }
-        let Some(tgt) = ctn.descendants().find(|n| is(*n, P, "spTgt")) else {
-            continue;
-        };
-        let spid = tgt.attribute("spid").unwrap_or("");
-        let (name, words) = shapes.get(spid).cloned().unwrap_or_else(|| {
-            let id: String = spid.chars().filter(char::is_ascii_digit).take(12).collect();
-            (format!("shape {id}"), None)
-        });
-        let paragraph = iter(tgt, P, "pRg")
-            .next()
-            .and_then(|r| r.attribute("st"))
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .map(|v| v.saturating_add(1));
-        let trigger = match ctn.attribute("nodeType") {
-            Some("withEffect") => "with previous",
-            Some("afterEffect") => "after previous",
-            _ => "click",
-        };
-        steps.push(AnimStep {
-            shape: name,
-            text: words,
-            trigger: trigger.to_string(),
-            paragraph,
-        });
+        match (closing, n) {
+            (false, n) if is(n, P, "cTn") => {
+                if n.attribute("presetClass") == Some("entr") && slots.len() < MAX_ANIM_STEPS {
+                    let trigger = match n.attribute("nodeType") {
+                        Some("withEffect") => "with previous",
+                        Some("afterEffect") => "after previous",
+                        _ => "click",
+                    };
+                    slots.push((None, trigger));
+                    open.push(slots.len() - 1);
+                } else {
+                    // A plain node inside an effect does not end it; mark with the same slot again.
+                    open.push(open.last().copied().unwrap_or(usize::MAX));
+                }
+            }
+            (true, n) if is(n, P, "cTn") => {
+                open.pop();
+            }
+            (false, n) if is(n, P, "spTgt") => {
+                let Some(slot) = open.last().and_then(|i| slots.get_mut(*i)) else {
+                    continue;
+                };
+                if slot.0.is_some() {
+                    continue;
+                }
+                let paragraph = iter(n, P, "pRg")
+                    .next()
+                    .and_then(|r| r.attribute("st"))
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .map(|v| v.saturating_add(1));
+                slot.0 = Some((n.attribute("spid").unwrap_or("").to_string(), paragraph));
+            }
+            _ => {}
+        }
     }
-    steps
+    slots
+        .into_iter()
+        .filter_map(|(tgt, trigger)| {
+            let (spid, paragraph) = tgt?;
+            let (name, words) = shapes.get(spid.as_str()).cloned().unwrap_or_else(|| {
+                let id: String = spid.chars().filter(char::is_ascii_digit).take(12).collect();
+                (format!("shape {id}"), None)
+            });
+            Some(AnimStep {
+                shape: name,
+                text: words,
+                trigger: trigger.to_string(),
+                paragraph,
+            })
+        })
+        .collect()
 }
 
 /// The animation build of a slide as a note block, or none when the slide has no entrance effects.
