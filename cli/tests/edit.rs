@@ -429,3 +429,20 @@ fn a_file_named_edit_is_still_read() {
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert!(String::from_utf8_lossy(&o.stdout).contains("Pay within 30 days"));
 }
+
+#[test]
+fn macro_file_edits_with_a_warning() {
+    let (d, f) = setup("macro");
+    std::fs::copy(&f, d.join("in.docm")).unwrap();
+    let o = fetlar(&d, &["in.docm", "--replace", "30", "45", "-o", "out.docm"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(
+        err(&o).contains("macros; they are kept unchanged and not checked"),
+        "{}",
+        err(&o)
+    );
+    assert!(part(&d.join("out.docm"), "word/document.xml").contains("45"));
+    // An ordinary file gets no such line.
+    let o = fetlar(&d, &["in.docx", "--replace", "30", "45", "-o", "out.docx"]);
+    assert!(!err(&o).contains("macros"), "{}", err(&o));
+}

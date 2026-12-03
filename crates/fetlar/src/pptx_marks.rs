@@ -1,15 +1,15 @@
 //! PowerPoint marks (`Options::marks`): run colours, highlights and bold, shape fills (with theme colours
 //! resolved through the slide's master and theme) and comments, legacy and modern, with their threads.
 //!
-//! Decisions: the slide's own colour-map override (`p:clrMapOvr`) is not applied (the master's map is);
-//! only `lumMod` and `lumOff` colour modifiers are applied; text of shapes a diagram consumed carries no run
+//! Decisions: the colour map is the master's, overridden by the layout's and then the slide's own
+//! `p:clrMapOvr`; colour modifiers are applied in file order (tint and shade in linear light); text of shapes a diagram consumed carries no run
 //! marks (comments anchored to such a shape still appear, named after the shape).
 
 use crate::marks::{color_name, from_hsl, hsl, rgb};
-use crate::model::{Block, Comment, Extra, Kind, TextMark};
-use crate::pkg::{parse_xml, Package, A, P};
+use crate::model::{AnimStep, Block, Comment, Extra, Kind, Media, TextMark};
+use crate::pkg::{parse_xml, Package, Rels, A, P, R};
 use crate::util::{has_text, strip};
-use crate::xml::{child, is, iter, kids, path, text, Node};
+use crate::xml::{attr, child, is, iter, kids, path, text, Node};
 use std::collections::HashMap;
 
 /// Modern comments: `p188:` (PowerPoint 2018).
@@ -83,6 +83,26 @@ impl Theme {
         t
     }
 
+    /// This theme with the colour map a part's `p:clrMapOvr` overrides it with (`root` is the slide or
+    /// layout; `a:masterClrMapping` and no element leave the map as it is).
+    pub fn with_override(&self, root: Node) -> Theme {
+        let Some(m) = child(root, P, "clrMapOvr").and_then(|o| child(o, A, "overrideClrMapping"))
+        else {
+            return Theme {
+                colors: self.colors.clone(),
+                map: self.map.clone(),
+            };
+        };
+        let mut map = self.map.clone();
+        for a in m.attributes() {
+            map.insert(a.name().to_string(), a.value().to_string());
+        }
+        Theme {
+            colors: self.colors.clone(),
+            map,
+        }
+    }
+
     fn scheme(&self, name: &str) -> Option<String> {
         let default = match name {
             "bg1" => "lt1",
@@ -118,20 +138,58 @@ impl Theme {
             "schemeClr" => self.scheme(val)?,
             _ => preset(val)?,
         };
-        let pct = |name: &str| {
-            kids(c)
-                .find(|m| m.tag_name().name() == name)
-                .and_then(|m| m.attribute("val"))
+        // Modifiers apply in the order the file lists them (ECMA-376 §20.1.2.3); alpha only changes
+        // opacity, so the colour's name ignores it.
+        let mut cur = base;
+        for m in kids(c) {
+            if m.tag_name().namespace() != Some(A) {
+                continue;
+            }
+            let v = m
+                .attribute("val")
                 .and_then(|v| v.trim().parse::<f64>().ok())
-                .map(|v| v / 100_000.0)
-        };
-        let (lum_mod, lum_off) = (pct("lumMod"), pct("lumOff"));
-        if lum_mod.is_none() && lum_off.is_none() {
-            return Some(base);
+                .map(|v| v / 100_000.0);
+            let name = m.tag_name().name();
+            cur = match (name, v) {
+                ("tint", Some(v)) => linear_mix(&cur, v, 1.0)?,
+                ("shade", Some(v)) => linear_mix(&cur, v, 0.0)?,
+                ("comp", _) => {
+                    let (h, s, l) = hsl(&cur)?;
+                    from_hsl(h + 180.0, s, l)
+                }
+                ("inv", _) => {
+                    let (r, g, b) = bytes(&cur)?;
+                    format!("{:02X}{:02X}{:02X}", 255 - r, 255 - g, 255 - b)
+                }
+                ("gray", _) => {
+                    let (r, g, b) = bytes(&cur)?;
+                    let y = (0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b))
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                    format!("{y:02X}{y:02X}{y:02X}")
+                }
+                (
+                    "lumMod" | "lumOff" | "lum" | "satMod" | "satOff" | "sat" | "hueMod" | "hueOff"
+                    | "hue",
+                    Some(v),
+                ) => {
+                    let (h, s, l) = hsl(&cur)?;
+                    match name {
+                        "lumMod" => from_hsl(h, s, (l * v).clamp(0.0, 1.0)),
+                        "lumOff" => from_hsl(h, s, (l + v).clamp(0.0, 1.0)),
+                        "lum" => from_hsl(h, s, v.clamp(0.0, 1.0)),
+                        "satMod" => from_hsl(h, (s * v).clamp(0.0, 1.0), l),
+                        "satOff" => from_hsl(h, (s + v).clamp(0.0, 1.0), l),
+                        "sat" => from_hsl(h, v.clamp(0.0, 1.0), l),
+                        "hueMod" => from_hsl(h * v, s, l),
+                        "hueOff" => from_hsl(h + v * 360.0, s, l),
+                        _ => from_hsl(v * 360.0, s, l),
+                    }
+                }
+                _ => cur,
+            };
         }
-        let (h, s, l) = hsl(&base)?;
-        let l = (l * lum_mod.unwrap_or(1.0) + lum_off.unwrap_or(0.0)).clamp(0.0, 1.0);
-        Some(from_hsl(h, s, l))
+        Some(cur)
     }
 
     /// Colour, highlight, bold and italic of a run's properties (`a:rPr`).
@@ -155,6 +213,35 @@ impl Theme {
     pub fn shape_fill(&self, sp: Node) -> Option<String> {
         path(sp, &[(P, "spPr"), (A, "solidFill")]).and_then(|f| self.color(f))
     }
+}
+
+fn bytes(hex: &str) -> Option<(u8, u8, u8)> {
+    let h = rgb(hex)?;
+    let b = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok());
+    Some((b(0)?, b(2)?, b(4)?))
+}
+
+/// `tint` (towards white, `target` 1) and `shade` (towards black, `target` 0): Office mixes in linear light,
+/// not in the gamma-encoded values the file holds.
+fn linear_mix(hex: &str, amount: f64, target: f64) -> Option<String> {
+    let (r, g, b) = bytes(hex)?;
+    let amount = amount.clamp(0.0, 1.0);
+    let f = |v: u8| {
+        let c = f64::from(v) / 255.0;
+        let lin = if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        };
+        let mixed = lin * amount + target * (1.0 - amount);
+        let enc = if mixed <= 0.003_130_8 {
+            mixed * 12.92
+        } else {
+            1.055 * mixed.powf(1.0 / 2.4) - 0.055
+        };
+        (enc * 255.0).round().clamp(0.0, 255.0) as u8
+    };
+    Some(format!("{:02X}{:02X}{:02X}", f(r), f(g), f(b)))
 }
 
 fn preset(name: &str) -> Option<String> {
@@ -502,4 +589,287 @@ pub(crate) fn read_comments(
             (comment_block(c), r.anchor_key)
         })
         .collect()
+}
+
+/// Entrance effects read per slide, media clips per slide, and the longest piece of text shown for a shape.
+const MAX_ANIM_STEPS: usize = 500;
+const MAX_MEDIA: usize = 100;
+const MAX_TIMING_NODES: usize = 100_000;
+const MAX_SHOWN: usize = 40;
+const MAX_TARGET: usize = 200;
+
+fn shown(s: &str, max: usize) -> String {
+    let one = clean_name(s);
+    let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > max {
+        let cut: String = one.chars().take(max).collect();
+        format!("{cut}\u{2026}")
+    } else {
+        one
+    }
+}
+
+fn last_segment(part: &str) -> &str {
+    part.rsplit('/').next().unwrap_or(part)
+}
+
+/// An entrance effect met in the timing tree: its first target (shape id, paragraph) and how it starts.
+type Slot<'a> = (Option<(String, Option<usize>)>, &'a str);
+
+/// The slide's entrance animations in play order (`p:timing`), one step per effect: the shape (by name and
+/// the start of its text), how it starts, and the paragraph when it builds by paragraph. Both walks share one
+/// node budget, and each part of the tree is visited once.
+fn animation_steps(root: Node, tree: Node) -> Vec<AnimStep> {
+    let Some(timing) = child(root, P, "timing") else {
+        return Vec::new();
+    };
+    let mut budget = MAX_TIMING_NODES;
+    let mut shapes: HashMap<&str, (String, Option<String>)> = HashMap::new();
+    for n in tree.descendants() {
+        if budget == 0 {
+            break;
+        }
+        budget -= 1;
+        if !is(n, P, "cNvPr") {
+            continue;
+        }
+        let Some(id) = n.attribute("id") else {
+            continue;
+        };
+        if shapes.contains_key(id) || n.ancestors().any(|a| a.tag_name().name() == "Fallback") {
+            continue;
+        }
+        // The text of a shape is read from its own `nvSpPr/cNvPr` only, so once per shape, and only
+        // its start: the nodes visited are charged to the shared budget.
+        let words = n
+            .parent()
+            .filter(|nv| is(*nv, P, "nvSpPr"))
+            .and_then(|nv| nv.parent())
+            .filter(|sp| is(*sp, P, "sp"))
+            .map(|sp| {
+                let want = MAX_SHOWN * 2;
+                let (mut t, mut have) = (String::new(), 0usize);
+                for d in sp.descendants() {
+                    if budget == 0 || have >= want {
+                        break;
+                    }
+                    budget -= 1;
+                    if is(d, A, "t") {
+                        for ch in text(d).chars().take(want - have) {
+                            t.push(ch);
+                            have += 1;
+                        }
+                    }
+                }
+                shown(&t, MAX_SHOWN)
+            })
+            .filter(|t| has_text(t));
+        shapes.insert(
+            id,
+            (shown(n.attribute("name").unwrap_or(""), MAX_SHOWN), words),
+        );
+    }
+    // One walk over the timing tree. Each entrance effect is a slot; the first target inside the nearest
+    // enclosing effect fills it.
+    let mut slots: Vec<Slot> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    let mut stack: Vec<(Node, bool)> = vec![(timing, false)];
+    while let Some((n, closing)) = stack.pop() {
+        if budget == 0 {
+            break;
+        }
+        budget -= 1;
+        if !closing {
+            stack.push((n, true));
+            stack.extend(
+                n.children()
+                    .rev()
+                    .filter(Node::is_element)
+                    .map(|c| (c, false)),
+            );
+        }
+        match (closing, n) {
+            (false, n) if is(n, P, "cTn") => {
+                if n.attribute("presetClass") == Some("entr") && slots.len() < MAX_ANIM_STEPS {
+                    let trigger = match n.attribute("nodeType") {
+                        Some("withEffect") => "with previous",
+                        Some("afterEffect") => "after previous",
+                        _ => "click",
+                    };
+                    slots.push((None, trigger));
+                    open.push(slots.len() - 1);
+                } else {
+                    // A plain node inside an effect does not end it; mark with the same slot again.
+                    open.push(open.last().copied().unwrap_or(usize::MAX));
+                }
+            }
+            (true, n) if is(n, P, "cTn") => {
+                open.pop();
+            }
+            (false, n) if is(n, P, "spTgt") => {
+                let Some(slot) = open.last().and_then(|i| slots.get_mut(*i)) else {
+                    continue;
+                };
+                if slot.0.is_some() {
+                    continue;
+                }
+                let paragraph = child(n, P, "txEl")
+                    .and_then(|t| child(t, P, "pRg"))
+                    .and_then(|r| r.attribute("st"))
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .map(|v| v.saturating_add(1));
+                slot.0 = Some((n.attribute("spid").unwrap_or("").to_string(), paragraph));
+            }
+            _ => {}
+        }
+    }
+    slots
+        .into_iter()
+        .filter_map(|(tgt, trigger)| {
+            let (spid, paragraph) = tgt?;
+            let (name, words) = shapes.get(spid.as_str()).cloned().unwrap_or_else(|| {
+                let id: String = spid.chars().filter(char::is_ascii_digit).take(12).collect();
+                (format!("shape {id}"), None)
+            });
+            Some(AnimStep {
+                shape: name,
+                text: words,
+                trigger: trigger.to_string(),
+                paragraph,
+            })
+        })
+        .collect()
+}
+
+/// The animation build of a slide as a note block, or none when the slide has no entrance effects.
+pub(crate) fn animation_block(root: Node, tree: Node) -> Option<Block> {
+    let steps = animation_steps(root, tree);
+    if steps.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = steps
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let label = match &s.text {
+                Some(t) => format!("\u{201c}{t}\u{201d}"),
+                None => s.shape.clone(),
+            };
+            let mut one = format!("{}. {label}", i + 1);
+            if let Some(p) = s.paragraph {
+                one.push_str(&format!(" (paragraph {p})"));
+            }
+            if s.trigger != "click" {
+                one.push_str(&format!(" ({})", s.trigger));
+            }
+            one
+        })
+        .collect();
+    Some(Block::annotation(
+        Kind::Note,
+        format!("Animation order: {}", list.join("; ")),
+        Extra::Animation { steps },
+    ))
+}
+
+/// The video and audio clips of a slide as note blocks. Nothing is opened and no link is followed: a link is
+/// shown as the text the file holds.
+pub(crate) fn media_blocks(tree: Node, rels: &Rels) -> Vec<Block> {
+    let mut out = Vec::new();
+    for pic in tree.descendants().take(MAX_TIMING_NODES) {
+        if out.len() >= MAX_MEDIA {
+            break;
+        }
+        if !is(pic, P, "pic") || pic.ancestors().any(|a| a.tag_name().name() == "Fallback") {
+            continue;
+        }
+        let Some(nv) = path(pic, &[(P, "nvPicPr"), (P, "nvPr")]) else {
+            continue;
+        };
+        let mut declared: Option<&str> = None;
+        let mut rid: Option<&str> = None;
+        for n in nv.descendants().take(1_000) {
+            if !n.is_element() {
+                continue;
+            }
+            let name = n.tag_name().name();
+            let in_a = n.tag_name().namespace() == Some(A);
+            let hit = match name {
+                "videoFile" | "quickTimeFile" if in_a => Some("video"),
+                "audioFile" | "wavAudioFile" if in_a => Some("audio"),
+                "media" if !in_a => Some(""),
+                _ => None,
+            };
+            let Some(hit) = hit else { continue };
+            let id = attr(n, R, "link").or_else(|| attr(n, R, "embed"));
+            if let Some(id) = id.filter(|i| !i.is_empty()) {
+                if rid.is_none() || !hit.is_empty() {
+                    declared = Some(hit).filter(|h| !h.is_empty()).or(declared);
+                    rid = Some(id);
+                }
+                if !hit.is_empty() {
+                    break;
+                }
+            }
+        }
+        let Some(rel) = rid.and_then(|r| rels.get(r)) else {
+            continue;
+        };
+        let target = if rel.external {
+            shown(&rel.target, MAX_TARGET)
+        } else {
+            shown(last_segment(&rel.target), MAX_TARGET)
+        };
+        let lower = target.to_lowercase();
+        let by_name = ["mp3", "wav", "m4a", "wma", "aac", "ogg", "flac", "mid"]
+            .iter()
+            .any(|e| lower.ends_with(&format!(".{e}")));
+        let kind = match (rel.typ.as_str(), declared) {
+            ("audio", _) => "audio",
+            ("video", _) => "video",
+            (_, Some(k)) => k,
+            _ if by_name => "audio",
+            _ => "video",
+        };
+        let cnv = child(nv.parent().unwrap_or(nv), P, "cNvPr");
+        let alt = cnv
+            .and_then(|c| c.attribute("descr").or_else(|| c.attribute("title")))
+            .map(|a| shown(a, MAX_TARGET))
+            .filter(|a| has_text(a));
+        let poster = find_blip(pic)
+            .and_then(|b| rels.get(b))
+            .filter(|r| !r.external)
+            .map(|r| shown(last_segment(&r.target), MAX_TARGET));
+        let linked = rel.external;
+        let mut line = format!(
+            "{}{}: {target}",
+            if kind == "audio" { "Audio" } else { "Video" },
+            if linked { " (linked)" } else { " (embedded)" }
+        );
+        if let Some(p) = &poster {
+            line.push_str(&format!(", poster {p}"));
+        }
+        if let Some(a) = &alt {
+            line.push_str(&format!(", alt \u{201c}{a}\u{201d}"));
+        }
+        out.push(Block::annotation(
+            Kind::Note,
+            line,
+            Extra::Media(Media {
+                kind: kind.to_string(),
+                target,
+                linked,
+                alt,
+                poster,
+            }),
+        ));
+    }
+    out
+}
+
+fn find_blip<'a>(pic: Node<'a, '_>) -> Option<&'a str> {
+    child(pic, P, "blipFill")
+        .and_then(|f| child(f, A, "blip"))
+        .and_then(|b| attr(b, R, "embed"))
+        .filter(|r| !r.is_empty())
 }

@@ -438,6 +438,13 @@ fn go(a: &Args, m: &ArgMatches) -> Result<(), Failure> {
         ));
     }
     let bytes = std::fs::read(&a.file).map_err(|e| (66, format!("{name}: {e}")))?;
+    let ext = a
+        .file
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase());
+    if matches!(ext.as_deref(), Some("docm" | "xlsm" | "pptm")) {
+        eprintln!("fetlar: this file can hold macros; they are kept unchanged and not checked.");
+    }
     let deadline = a.timeout.map(|s| Instant::now() + Duration::from_secs(s));
     let opts = EditOptions {
         track: !a.no_track,

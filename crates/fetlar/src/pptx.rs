@@ -732,14 +732,32 @@ impl<'p> Pptx<'p> {
                 None => None,
             };
             if self.marks {
-                let key = master.clone().unwrap_or_default();
+                let key = format!(
+                    "{}|{}",
+                    master.clone().unwrap_or_default(),
+                    layout.clone().unwrap_or_default()
+                );
                 let theme = match self.themes.get(&key) {
                     Some(t) => t.clone(),
                     None => {
-                        let t = Rc::new(Theme::load(self.pkg, master.as_deref()));
+                        let base = Theme::load(self.pkg, master.as_deref());
+                        let lsrc = layout
+                            .as_deref()
+                            .filter(|l| self.pkg.has(l))
+                            .and_then(|l| self.pkg.text(l).ok());
+                        let t = match lsrc.as_ref().and_then(|x| parse_xml(x).ok()) {
+                            Some(ldoc) => base.with_override(ldoc.root_element()),
+                            None => base,
+                        };
+                        let t = Rc::new(t);
                         self.themes.insert(key, t.clone());
                         t
                     }
+                };
+                let theme = if child(sld.root_element(), P, "clrMapOvr").is_some() {
+                    Rc::new(theme.with_override(sld.root_element()))
+                } else {
+                    theme
                 };
                 self.theme = theme;
             }
@@ -759,6 +777,8 @@ impl<'p> Pptx<'p> {
                     self.diagrams_on(tree, slide_w, slide_h, &mut items);
                 }
                 if self.marks {
+                    comment_blocks.extend(pm::animation_block(sld.root_element(), tree));
+                    comment_blocks.extend(pm::media_blocks(tree, &srels));
                     for (block, key) in pm::read_comments(
                         self.pkg,
                         part,
