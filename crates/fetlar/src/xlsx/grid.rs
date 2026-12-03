@@ -5,16 +5,16 @@
 
 use super::{Budget, Xlsx};
 use crate::error::{too_large, Result};
-use crate::pkg::{group, R, S};
+use crate::pkg::{group, Package, R, S};
 use crate::util::has_text;
 use crate::xml::{attr, child, kids};
 use rustc_hash::FxHasher;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 /// Longest formula Excel accepts, in characters.
-pub(super) const MAX_FORMULA_CHARS: usize = 8192;
+pub(crate) const MAX_FORMULA_CHARS: usize = 8192;
 
 /// Whether a sheet is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,20 +75,122 @@ pub struct GridCell {
     pub formula: Option<Formula>,
 }
 
+/// The cells of a sheet, ordered by (row, column), both 1-based. A flat `Vec`: the sheet parser delivers
+/// cells in row order, so an insert is a push; a cell out of order is placed by binary search, and a second
+/// cell at the same address replaces the first (as a map would).
+#[derive(Clone, Debug, Default)]
+pub struct Cells {
+    items: Vec<((u32, u32), GridCell)>,
+}
+
+impl Cells {
+    pub fn new() -> Cells {
+        Cells::default()
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn insert(&mut self, key: (u32, u32), cell: GridCell) {
+        match self.items.last() {
+            None => self.items.push((key, cell)),
+            Some((last, _)) if *last < key => self.items.push((key, cell)),
+            _ => match self.items.binary_search_by(|(k, _)| k.cmp(&key)) {
+                Ok(i) => {
+                    if let Some(slot) = self.items.get_mut(i) {
+                        slot.1 = cell;
+                    }
+                }
+                Err(i) => self.items.insert(i, (key, cell)),
+            },
+        }
+    }
+
+    pub fn get(&self, key: &(u32, u32)) -> Option<&GridCell> {
+        self.items
+            .binary_search_by(|(k, _)| k.cmp(key))
+            .ok()
+            .and_then(|i| self.items.get(i))
+            .map(|(_, v)| v)
+    }
+
+    /// Every cell, in row then column order.
+    pub fn iter(&self) -> impl Iterator<Item = (&(u32, u32), &GridCell)> {
+        self.items.iter().map(|(k, v)| (k, v))
+    }
+
+    /// The cells of one row.
+    pub fn row(&self, row: u32) -> impl Iterator<Item = (&(u32, u32), &GridCell)> {
+        let from = self.items.partition_point(|(k, _)| k.0 < row);
+        let to = self.items.partition_point(|(k, _)| k.0 <= row);
+        self.items
+            .get(from..to)
+            .unwrap_or_default()
+            .iter()
+            .map(|(k, v)| (k, v))
+    }
+
+    /// The last row that has a cell (0 when empty).
+    pub fn last_row(&self) -> u32 {
+        self.items.last().map_or(0, |(k, _)| k.0)
+    }
+}
+
+impl IntoIterator for Cells {
+    type Item = ((u32, u32), GridCell);
+    type IntoIter = std::vec::IntoIter<((u32, u32), GridCell)>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Cells {
+    type Item = (&'a (u32, u32), &'a GridCell);
+    type IntoIter = std::iter::Map<
+        std::slice::Iter<'a, ((u32, u32), GridCell)>,
+        fn(&'a ((u32, u32), GridCell)) -> (&'a (u32, u32), &'a GridCell),
+    >;
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.iter().map(|(k, v)| (k, v))
+    }
+}
+
 /// One sheet: cells by (row, column), both 1-based.
 #[derive(Clone, Debug)]
 pub struct SheetGrid {
     pub name: String,
     pub state: SheetState,
-    pub cells: BTreeMap<(u32, u32), GridCell>,
+    pub cells: Cells,
 }
 
-impl Xlsx<'_> {
-    /// Every sheet as a grid, in workbook order. `wb` is the parsed workbook part.
-    pub(crate) fn grids(mut self, wb: &roxmltree::Document) -> Result<Vec<SheetGrid>> {
-        self.load()?;
+/// One sheet of the workbook list: name, state and the part that holds its cells.
+pub(crate) struct SheetEntry {
+    pub name: String,
+    pub state: SheetState,
+    pub part: Option<String>,
+}
+
+/// Reads the sheets of a workbook one at a time, with the limits kept across them, so a caller that
+/// compares sheet by sheet holds one sheet's grid, not the whole workbook's.
+pub(crate) struct GridReader<'p> {
+    x: Xlsx<'p>,
+    pub entries: Vec<SheetEntry>,
+    pub date1904: bool,
+    loaded: bool,
+    left: i64,
+    formula_bytes: u64,
+}
+
+impl<'p> GridReader<'p> {
+    /// `wb` is the parsed workbook part.
+    pub(crate) fn new(mut x: Xlsx<'p>, wb: &roxmltree::Document) -> Result<GridReader<'p>> {
         let root = wb.root_element();
-        self.date1904 = child(root, S, "workbookPr")
+        x.date1904 = child(root, S, "workbookPr")
             .is_some_and(|p| matches!(p.attribute("date1904"), Some("1" | "true")));
         let mut entries = Vec::new();
         if let Some(sheets) = child(root, S, "sheets") {
@@ -99,96 +201,166 @@ impl Xlsx<'_> {
                     _ => SheetState::Visible,
                 };
                 let part = attr(sh, R, "id")
-                    .and_then(|rid| self.rels.get(rid))
+                    .and_then(|rid| x.rels.get(rid))
                     .filter(|rel| !rel.external)
                     .map(|rel| rel.target.clone());
-                entries.push((sh.attribute("name").unwrap_or("").to_string(), state, part));
+                entries.push(SheetEntry {
+                    name: sh.attribute("name").unwrap_or("").to_string(),
+                    state,
+                    part,
+                });
             }
         }
-        if entries.len() as u64 > self.pkg.limits.max_pages {
+        if entries.len() as u64 > x.pkg.limits.max_pages {
             return Err(too_large(format!(
                 "Workbook has {} sheets; limit is {}",
                 entries.len(),
-                self.pkg.limits.max_pages
+                x.pkg.limits.max_pages
             )));
         }
-        let mut left = i64::try_from(self.pkg.limits.max_cells).unwrap_or(i64::MAX);
+        let left = i64::try_from(x.pkg.limits.max_cells).unwrap_or(i64::MAX);
         // Formula text is stored once per distinct formula; its bytes count against the expanded-size limit.
-        let mut formula_bytes = self
-            .pkg
-            .limits
-            .max_uncompressed_mb
-            .saturating_mul(1024 * 1024);
-        let mut out = Vec::with_capacity(entries.len());
-        for (name, state, part) in entries {
-            self.pkg.check_time()?;
-            let mut cells = BTreeMap::new();
-            if let Some(part) = part.filter(|p| self.pkg.has(p) && !p.ends_with(".bin")) {
-                let mut shared: HashMap<String, Formula> = HashMap::new();
-                let mut failed: Option<crate::Error> = None;
-                let mut sink = |o: CellOut| {
-                    let (Ok(r), Ok(c)) = (u32::try_from(o.row + 1), u32::try_from(o.col + 1))
-                    else {
-                        return;
-                    };
-                    let formula = match o.formula {
-                        Some((text, si)) if !text.is_empty() => {
-                            if text.len() > 4 * MAX_FORMULA_CHARS
-                                || text.chars().count() > MAX_FORMULA_CHARS
-                            {
+        let formula_bytes = x.pkg.limits.max_uncompressed_mb.saturating_mul(1024 * 1024);
+        let date1904 = x.date1904;
+        Ok(GridReader {
+            x,
+            entries,
+            date1904,
+            loaded: false,
+            left,
+            formula_bytes,
+        })
+    }
+
+    /// The part of sheet `i` that exists and is readable as cells.
+    pub(crate) fn sheet_part(&self, i: usize) -> Option<&str> {
+        self.entries
+            .get(i)
+            .and_then(|e| e.part.as_deref())
+            .filter(|p| self.x.pkg.has(p) && !p.ends_with(".bin"))
+    }
+
+    /// Charge a sheet that is not going to be read against the limits, as an upper bound of what reading it
+    /// would use: `cells` non-empty cells and `formula_bytes` of formula text. False (and nothing charged)
+    /// when the sheet might not fit, so it is read, and the limit is met as it always was.
+    pub(crate) fn can_skip(&self, cells: u64, formula_bytes: u64) -> bool {
+        i64::try_from(cells).is_ok_and(|c| c <= self.left) && formula_bytes <= self.formula_bytes
+    }
+
+    pub(crate) fn skip(&mut self, cells: u64, formula_bytes: u64) {
+        self.left = self
+            .left
+            .saturating_sub(i64::try_from(cells).unwrap_or(i64::MAX));
+        self.formula_bytes = self.formula_bytes.saturating_sub(formula_bytes);
+    }
+
+    /// The package, for reading the parts the cell values depend on.
+    pub(crate) fn package(&self) -> &Package {
+        self.x.pkg
+    }
+
+    /// The part names of the shared strings and the styles (what a cell's displayed value depends on, besides
+    /// the sheet and the workbook's date system).
+    pub(crate) fn context_parts(&self) -> Result<[Option<String>; 2]> {
+        Ok([
+            self.x.pkg.rel_of_type(&self.x.main, "sharedStrings")?,
+            self.x.pkg.rel_of_type(&self.x.main, "styles")?,
+        ])
+    }
+
+    /// Sheet `i` as a grid. Sheets are read in order or not at all: the cell and formula limits run over the
+    /// sheets that are read.
+    pub(crate) fn read(&mut self, i: usize) -> Result<SheetGrid> {
+        if !self.loaded {
+            self.x.load()?;
+            self.loaded = true;
+        }
+        self.x.pkg.check_time()?;
+        let (name, state) = match self.entries.get(i) {
+            Some(e) => (e.name.clone(), e.state),
+            None => return Err(too_large("No such sheet")),
+        };
+        let mut cells = Cells::new();
+        if let Some(part) = self.sheet_part(i).map(str::to_string) {
+            let mut shared: HashMap<String, Formula> = HashMap::new();
+            let mut failed: Option<crate::Error> = None;
+            let formula_bytes = &mut self.formula_bytes;
+            let mut sink = |o: CellOut| {
+                let (Ok(r), Ok(c)) = (u32::try_from(o.row + 1), u32::try_from(o.col + 1)) else {
+                    return;
+                };
+                let formula = match o.formula {
+                    Some((text, si)) if !text.is_empty() => {
+                        if text.len() > 4 * MAX_FORMULA_CHARS
+                            || text.chars().count() > MAX_FORMULA_CHARS
+                        {
+                            failed.get_or_insert_with(|| {
+                                too_large(format!(
+                                    "A formula is longer than {MAX_FORMULA_CHARS} characters"
+                                ))
+                            });
+                            return;
+                        }
+                        let f = Formula::new(to_relative(&text, r, c));
+                        match formula_bytes.checked_sub(f.rel.len() as u64) {
+                            Some(left) => *formula_bytes = left,
+                            None => {
                                 failed.get_or_insert_with(|| {
-                                    too_large(format!(
-                                        "A formula is longer than {MAX_FORMULA_CHARS} characters"
-                                    ))
+                                    too_large("The formulas of the workbook are too large")
                                 });
                                 return;
                             }
-                            let f = Formula::new(to_relative(&text, r, c));
-                            match formula_bytes.checked_sub(f.rel.len() as u64) {
-                                Some(left) => formula_bytes = left,
-                                None => {
-                                    failed.get_or_insert_with(|| {
-                                        too_large("The formulas of the workbook are too large")
-                                    });
-                                    return;
-                                }
-                            }
-                            if let Some(si) = si {
-                                shared.insert(si, f.clone());
-                            }
-                            Some(f)
                         }
-                        Some((_, Some(si))) => Some(
-                            shared
-                                .get(&si)
-                                .cloned()
-                                .unwrap_or_else(|| Formula::new("?".into())),
-                        ),
-                        _ => None,
-                    };
-                    if formula.is_some() || has_text(&o.value) {
-                        cells.insert(
-                            (r, c),
-                            GridCell {
-                                value: o.value,
-                                formula,
-                            },
-                        );
+                        if let Some(si) = si {
+                            shared.insert(si, f.clone());
+                        }
+                        Some(f)
                     }
+                    Some((_, Some(si))) => Some(
+                        shared
+                            .get(&si)
+                            .cloned()
+                            .unwrap_or_else(|| Formula::new("?".into())),
+                    ),
+                    _ => None,
                 };
-                let (_, _, _, cut, _) =
-                    self.sheet_with(&part, &name, &mut Budget::Left(&mut left), Some(&mut sink))?;
-                if let Some(e) = failed {
-                    return Err(e);
+                if formula.is_some() || has_text(&o.value) {
+                    cells.insert(
+                        (r, c),
+                        GridCell {
+                            value: o.value,
+                            formula,
+                        },
+                    );
                 }
-                if cut {
-                    return Err(too_large(format!(
-                        "Workbook has more than {} non-empty cells",
-                        group(self.pkg.limits.max_cells)
-                    )));
-                }
+            };
+            let (_, _, _, cut, _) = self.x.sheet_with(
+                &part,
+                &name,
+                &mut Budget::Left(&mut self.left),
+                Some(&mut sink),
+            )?;
+            if let Some(e) = failed {
+                return Err(e);
             }
-            out.push(SheetGrid { name, state, cells });
+            if cut {
+                return Err(too_large(format!(
+                    "Workbook has more than {} non-empty cells",
+                    group(self.x.pkg.limits.max_cells)
+                )));
+            }
+        }
+        Ok(SheetGrid { name, state, cells })
+    }
+}
+
+impl Xlsx<'_> {
+    /// Every sheet as a grid, in workbook order. `wb` is the parsed workbook part.
+    pub(crate) fn grids(self, wb: &roxmltree::Document) -> Result<Vec<SheetGrid>> {
+        let mut r = GridReader::new(self, wb)?;
+        let mut out = Vec::with_capacity(r.entries.len());
+        for i in 0..r.entries.len() {
+            out.push(r.read(i)?);
         }
         Ok(out)
     }
@@ -387,5 +559,37 @@ mod tests {
             to_a1(&rel, 6, 2),
             "SUM($A$1:B4)+\"B5\"+'My Sheet'!C5+LOG10(A3)"
         );
+    }
+
+    fn cell(v: &str) -> GridCell {
+        GridCell {
+            value: v.into(),
+            formula: None,
+        }
+    }
+
+    #[test]
+    fn cells_out_of_order_are_sorted_and_a_repeat_replaces() {
+        let mut c = Cells::new();
+        for (k, v) in [
+            ((2, 1), "c"),
+            ((1, 2), "b"),
+            ((1, 1), "a"),
+            ((2, 1), "C"),
+            ((3, 5), "d"),
+        ] {
+            c.insert(k, cell(v));
+        }
+        let all: Vec<_> = c.iter().map(|(k, v)| (*k, v.value.as_str())).collect();
+        assert_eq!(
+            all,
+            [((1, 1), "a"), ((1, 2), "b"), ((2, 1), "C"), ((3, 5), "d")]
+        );
+        assert_eq!(c.len(), 4);
+        assert_eq!(c.get(&(2, 1)).map(|g| g.value.as_str()), Some("C"));
+        assert!(c.get(&(2, 2)).is_none());
+        assert_eq!(c.row(1).count(), 2);
+        assert_eq!(c.row(4).count(), 0);
+        assert_eq!(c.last_row(), 3);
     }
 }

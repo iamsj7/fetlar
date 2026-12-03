@@ -121,7 +121,7 @@ pub(crate) fn read_grid(
         let grid = crate::xlsx::SheetGrid {
             name: "Sheet1".into(),
             state: crate::xlsx::SheetState::Visible,
-            cells: std::collections::BTreeMap::new(),
+            cells: crate::xlsx::Cells::new(),
         };
         return Ok(Some((kind, grid)));
     }

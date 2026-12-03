@@ -32,6 +32,7 @@
 
 mod align;
 mod highlight;
+mod lazy;
 mod render;
 mod report;
 mod sheet;
@@ -363,6 +364,8 @@ pub(crate) struct Loaded {
     pub(crate) source: Source,
     pub(crate) data: Vec<u8>,
     pub(crate) grids: Vec<crate::xlsx::SheetGrid>,
+    /// An .xlsx whose grids were not read: they are read sheet by sheet during the comparison.
+    pub(crate) lazy: bool,
 }
 
 fn not_comparable(a: Source, b: Source) -> crate::Error {
@@ -414,7 +417,10 @@ pub fn diff_bytes_as(
     new_format: Option<InputFormat>,
     opts: &DiffOptions,
 ) -> Result<DiffReport> {
-    let (a, b) = (load(old, old_format, opts)?, load(new, new_format, opts)?);
+    let (a, b) = (
+        load_with(old, old_format, opts, true)?,
+        load_with(new, new_format, opts, true)?,
+    );
     compare(&a, &b, opts)
 }
 
@@ -436,7 +442,21 @@ pub(crate) fn compare(a: &Loaded, b: &Loaded, opts: &DiffOptions) -> Result<Diff
             word::diff_documents(&x, &y, opts, &ctx)
         }
         Source::Pptx => return Err(not_comparable(a.source, b.source)),
-        _ => sheet::diff_workbooks(&a.grids, &b.grids, &ctx),
+        _ if a.lazy && b.lazy => lazy::diff_workbooks(a, b, opts, &ctx)?,
+        _ => {
+            // A pair that is not two lazily read workbooks (an .xlsx with an .xls): read what was left unread.
+            let read = |l: &Loaded| -> Result<Vec<crate::xlsx::SheetGrid>> {
+                if l.lazy {
+                    grids(l.data.clone(), opts)
+                } else {
+                    Ok(Vec::new())
+                }
+            };
+            let (ra, rb) = (read(a)?, read(b)?);
+            let ga = if a.lazy { &ra } else { &a.grids };
+            let gb = if b.lazy { &rb } else { &b.grids };
+            sheet::diff_workbooks(ga, gb, &ctx)
+        }
     };
     if ctx.expired() {
         return Err(crate::error::timeout());
@@ -451,19 +471,30 @@ pub(crate) fn compare(a: &Loaded, b: &Loaded, opts: &DiffOptions) -> Result<Diff
 /// Read a file and say what it is. Office files are told by their zip parts, an old Excel file by its
 /// container, and anything else is tried as CSV or TSV text.
 pub(crate) fn load(data: Vec<u8>, hint: Option<InputFormat>, opts: &DiffOptions) -> Result<Loaded> {
+    load_with(data, hint, opts, false)
+}
+
+/// [`load`]; with `lazy`, the grids of an .xlsx are left unread (see [`Loaded::lazy`]).
+fn load_with(
+    data: Vec<u8>,
+    hint: Option<InputFormat>,
+    opts: &DiffOptions,
+    lazy: bool,
+) -> Result<Loaded> {
     if data.starts_with(&crate::xls::CFB_MAGIC) {
         return match crate::xls::open(data, &opts.read)? {
             crate::xls::Container::Workbook(stream) => Ok(Loaded {
                 source: Source::Xls,
                 data: Vec::new(),
                 grids: crate::xls::grids(&stream, &opts.read)?,
+                lazy: false,
             }),
             crate::xls::Container::Refused(why) => Err(invalid(why)),
         };
     }
     let zip_error = if data.starts_with(b"PK") || crate::input::has_zip_signature(&data) {
         match sniff_zip(&data, opts) {
-            Ok(source) => return finish_zip(data, source, opts),
+            Ok(source) => return finish_zip(data, source, opts, lazy),
             // A text file that merely contains a zip signature falls through to the text readers.
             Err(e) if data.starts_with(b"PK") => return Err(e),
             Err(e) => Some(e),
@@ -480,13 +511,15 @@ pub(crate) fn load(data: Vec<u8>, hint: Option<InputFormat>, opts: &DiffOptions)
             },
             data: Vec::new(),
             grids: vec![grid],
+            lazy: false,
         }),
         None => Err(zip_error.unwrap_or_else(not_a_comparable_file)),
     }
 }
 
-fn finish_zip(data: Vec<u8>, source: Source, opts: &DiffOptions) -> Result<Loaded> {
-    let grids = if source == Source::Xlsx {
+fn finish_zip(data: Vec<u8>, source: Source, opts: &DiffOptions, lazy: bool) -> Result<Loaded> {
+    let lazy = lazy && source == Source::Xlsx;
+    let grids = if source == Source::Xlsx && !lazy {
         grids(data.clone(), opts)?
     } else {
         Vec::new()
@@ -495,6 +528,7 @@ fn finish_zip(data: Vec<u8>, source: Source, opts: &DiffOptions) -> Result<Loade
         source,
         data,
         grids,
+        lazy,
     })
 }
 

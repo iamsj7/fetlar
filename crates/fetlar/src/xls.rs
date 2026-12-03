@@ -941,7 +941,7 @@ pub(crate) fn grids(buf: &[u8], opts: &Options) -> Result<Vec<crate::xlsx::Sheet
                 .collect();
             grid.cells.retain(|r, _| shown.contains(r));
         }
-        let mut cells = std::collections::BTreeMap::new();
+        let mut cells = crate::xlsx::Cells::new();
         for (r, row) in &grid.cells {
             if grid.hidden_rows.contains(r) {
                 continue;

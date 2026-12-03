@@ -226,6 +226,19 @@ impl Package {
             .unwrap_or(0)
     }
 
+    /// The CRC-32 the zip directory records for a part (none for a part recovered without a directory).
+    pub fn crc32(&self, name: &str) -> Option<u32> {
+        let real = self.real_name(name)?;
+        match &self.src {
+            Source::Mem(_) => None,
+            Source::Zip(z) => z
+                .clone()
+                .by_name_raw(real.as_bytes())
+                .ok()
+                .map(|f| f.crc32()),
+        }
+    }
+
     /// Raw bytes of a part.
     pub fn read(&self, name: &str) -> Result<Vec<u8>> {
         self.check_time()?;

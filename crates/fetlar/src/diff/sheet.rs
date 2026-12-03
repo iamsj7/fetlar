@@ -3,7 +3,7 @@
 use super::align::{align, pair_in_gap, Ctx, Pair, Pairing, Step};
 use super::{Change, ChangeKind, Location};
 use crate::xlsx::{GridCell, SheetGrid, SheetState};
-use std::collections::BTreeMap;
+use std::borrow::Cow;
 
 /// A sheet whose cells are at least this much the same as a sheet of another name is that sheet renamed.
 const RENAME_SIMILARITY: f64 = 0.5;
@@ -46,7 +46,51 @@ fn same_cells(a: &SheetGrid, b: &SheetGrid) -> f64 {
     same as f64 / total as f64
 }
 
+/// Where the sheets of the two workbooks come from. In memory they are all there; read from the files, each
+/// sheet is read when it is needed and dropped after use, and sheets that are provably the same are not read.
+pub(crate) trait SheetSource<'a> {
+    fn read_old(&mut self, i: usize) -> crate::error::Result<Cow<'a, SheetGrid>>;
+    fn read_new(&mut self, j: usize) -> crate::error::Result<Cow<'a, SheetGrid>>;
+    /// Whether old sheet `i` and new sheet `j` have the same cells, shown without reading them as grids.
+    fn identical(&mut self, _i: usize, _j: usize) -> crate::error::Result<bool> {
+        Ok(false)
+    }
+}
+
+/// Both workbooks already read.
+struct InMemory<'a> {
+    old: &'a [SheetGrid],
+    new: &'a [SheetGrid],
+}
+
+impl<'a> SheetSource<'a> for InMemory<'a> {
+    fn read_old(&mut self, i: usize) -> crate::error::Result<Cow<'a, SheetGrid>> {
+        self.old
+            .get(i)
+            .map(Cow::Borrowed)
+            .ok_or_else(|| crate::error::invalid("No such sheet"))
+    }
+    fn read_new(&mut self, j: usize) -> crate::error::Result<Cow<'a, SheetGrid>> {
+        self.new
+            .get(j)
+            .map(Cow::Borrowed)
+            .ok_or_else(|| crate::error::invalid("No such sheet"))
+    }
+}
+
 pub fn diff_workbooks(old: &[SheetGrid], new: &[SheetGrid], ctx: &Ctx) -> Vec<Change> {
+    let meta = |g: &[SheetGrid]| -> Vec<(String, SheetState)> {
+        g.iter().map(|s| (s.name.clone(), s.state)).collect()
+    };
+    diff_sheets(&meta(old), &meta(new), &mut InMemory { old, new }, ctx).unwrap_or_default()
+}
+
+pub(crate) fn diff_sheets<'a>(
+    old: &[(String, SheetState)],
+    new: &[(String, SheetState)],
+    src: &mut dyn SheetSource<'a>,
+    ctx: &Ctx,
+) -> crate::error::Result<Vec<Change>> {
     // For each new sheet: the old sheet it is, and whether it was renamed.
     let mut matched: Vec<Option<(usize, bool)>> = vec![None; new.len()];
     let mut used = vec![false; old.len()];
@@ -54,7 +98,7 @@ pub fn diff_workbooks(old: &[SheetGrid], new: &[SheetGrid], ctx: &Ctx) -> Vec<Ch
         if let Some(i) = old
             .iter()
             .enumerate()
-            .position(|(i, o)| !used.get(i).copied().unwrap_or(true) && o.name == n.name)
+            .position(|(i, o)| !used.get(i).copied().unwrap_or(true) && o.0 == n.0)
         {
             if let Some(u) = used.get_mut(i) {
                 *u = true;
@@ -64,15 +108,40 @@ pub fn diff_workbooks(old: &[SheetGrid], new: &[SheetGrid], ctx: &Ctx) -> Vec<Ch
             }
         }
     }
-    for (i, o) in old.iter().enumerate() {
+    // Sheets with no namesake may be renamed ones: those are read and compared by their cells.
+    let mut og: Vec<Option<Cow<'a, SheetGrid>>> = vec![None; old.len()];
+    let mut ng: Vec<Option<Cow<'a, SheetGrid>>> = vec![None; new.len()];
+    let any_old = used.iter().any(|u| !u);
+    let any_new = matched.iter().any(Option::is_none);
+    if any_old && any_new {
+        for (i, u) in used.iter().enumerate() {
+            if !u {
+                if let Some(slot) = og.get_mut(i) {
+                    *slot = Some(src.read_old(i)?);
+                }
+            }
+        }
+        for (j, m) in matched.iter().enumerate() {
+            if m.is_none() {
+                if let Some(slot) = ng.get_mut(j) {
+                    *slot = Some(src.read_new(j)?);
+                }
+            }
+        }
+    }
+    for i in 0..old.len() {
         if used.get(i).copied().unwrap_or(true) {
             continue;
         }
+        let Some(o) = og.get(i).and_then(Option::as_ref) else {
+            continue;
+        };
         let mut best: Option<(usize, f64)> = None;
-        for (j, n) in new.iter().enumerate() {
+        for (j, n) in ng.iter().enumerate() {
             if matched.get(j).is_some_and(Option::is_some) {
                 continue;
             }
+            let Some(n) = n else { continue };
             let mut s = same_cells(o, n);
             if o.cells.is_empty() && n.cells.is_empty() && i == j {
                 s = 1.0;
@@ -96,36 +165,50 @@ pub fn diff_workbooks(old: &[SheetGrid], new: &[SheetGrid], ctx: &Ctx) -> Vec<Ch
         ..Location::default()
     };
     let mut out = Vec::new();
-    for (n, m) in new.iter().zip(&matched) {
-        match m.and_then(|(i, renamed)| old.get(i).map(|o| (o, renamed))) {
-            None => {
-                out.push(Change::new(ChangeKind::SheetAdded, sheet_loc(&n.name)).new_text(&n.name))
-            }
-            Some((o, renamed)) => {
+    for (j, (n, m)) in new.iter().zip(&matched).enumerate() {
+        match m.and_then(|(i, renamed)| old.get(i).map(|o| (i, o, renamed))) {
+            None => out.push(Change::new(ChangeKind::SheetAdded, sheet_loc(&n.0)).new_text(&n.0)),
+            Some((i, o, renamed)) => {
                 if renamed {
                     out.push(
-                        Change::new(ChangeKind::SheetRenamed, sheet_loc(&n.name))
-                            .old(&o.name)
-                            .new_text(&n.name),
+                        Change::new(ChangeKind::SheetRenamed, sheet_loc(&n.0))
+                            .old(&o.0)
+                            .new_text(&n.0),
                     );
                 }
-                if o.state != n.state {
+                if o.1 != n.1 {
                     out.push(
-                        Change::new(ChangeKind::SheetVisibilityChanged, sheet_loc(&n.name))
-                            .old(state_name(o.state))
-                            .new_text(state_name(n.state)),
+                        Change::new(ChangeKind::SheetVisibilityChanged, sheet_loc(&n.0))
+                            .old(state_name(o.1))
+                            .new_text(state_name(n.1)),
                     );
                 }
-                diff_sheet(o, n, ctx, &mut out);
+                if ctx.expired() {
+                    continue;
+                }
+                if !renamed && src.identical(i, j)? {
+                    continue;
+                }
+                let (cached_o, cached_n) = (
+                    og.get_mut(i).and_then(Option::take),
+                    ng.get_mut(j).and_then(Option::take),
+                );
+                let (go, gn) = match (cached_o, cached_n) {
+                    (Some(go), Some(gn)) => (go, gn),
+                    (Some(go), None) => (go, src.read_new(j)?),
+                    (None, Some(gn)) => (src.read_old(i)?, gn),
+                    (None, None) => (src.read_old(i)?, src.read_new(j)?),
+                };
+                diff_sheet(&go, &gn, ctx, &mut out);
             }
         }
     }
     for (o, u) in old.iter().zip(&used) {
         if !u {
-            out.push(Change::new(ChangeKind::SheetRemoved, sheet_loc(&o.name)).old(&o.name));
+            out.push(Change::new(ChangeKind::SheetRemoved, sheet_loc(&o.0)).old(&o.0));
         }
     }
-    out
+    Ok(out)
 }
 
 /// One row of a sheet.
@@ -203,18 +286,27 @@ fn rows<'a>(g: &'a SheetGrid, ctx: &Ctx) -> Vec<Row<'a>> {
         }
     }
     let formulas = ctx.formulas();
-    let mut by_row: BTreeMap<u32, Vec<(u32, &GridCell)>> = BTreeMap::new();
-    for ((r, c), cell) in &g.cells {
-        by_row.entry(*r).or_default().push((*c, cell));
+    // The cells arrive ordered by row, so rows are cut from the sequence as it runs.
+    let mut by_row: Vec<(u32, Vec<(u32, &GridCell)>)> = Vec::new();
+    for (&(r, c), cell) in &g.cells {
+        match by_row.last_mut() {
+            Some((lr, cells)) if *lr == r => cells.push((c, cell)),
+            _ => by_row.push((r, vec![(c, cell)])),
+        }
     }
-    let last = by_row.keys().next_back().copied().unwrap_or(0);
+    let last = by_row.last().map_or(0, |(r, _)| *r);
     if last <= MAX_FILLED_ROWS {
         let mut out = Vec::with_capacity(last as usize);
+        let mut it = by_row.into_iter().peekable();
         for r in 1..=last {
             if r % 4096 == 0 && ctx.expired() {
                 break;
             }
-            out.push(make(r, by_row.remove(&r).unwrap_or_default(), formulas));
+            let cells = match it.peek() {
+                Some((n, _)) if *n == r => it.next().map(|(_, c)| c).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            out.push(make(r, cells, formulas));
         }
         out
     } else {
@@ -378,11 +470,10 @@ fn diff_row(ctx: &Ctx, sheet: &str, a: &Row, b: &Row, out: &mut Vec<Change>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::xlsx::Formula;
-    use std::collections::BTreeMap;
+    use crate::xlsx::{Cells, Formula};
 
     fn grid(rel: &str) -> SheetGrid {
-        let mut cells = BTreeMap::new();
+        let mut cells = Cells::new();
         for r in 1..=3u32 {
             let formula = (r == 2).then(|| Formula {
                 rel: rel.into(),

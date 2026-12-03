@@ -154,7 +154,7 @@ fn marks_of(report: &DiffReport, grids: &[SheetGrid]) -> Marks {
                     continue;
                 };
                 let m = out.entry(sheet.to_string()).or_default();
-                for (&(row, col), _) in g.cells.range((r, 0)..=(r, u32::MAX)) {
+                for (&(row, col), _) in g.cells.row(r) {
                     m.insert((row, col), Mark::Added);
                 }
             }

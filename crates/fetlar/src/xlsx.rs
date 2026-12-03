@@ -32,8 +32,9 @@ mod grid;
 mod marks;
 #[cfg(test)]
 pub(crate) use grid::Formula;
-use grid::{to_a1, to_relative, MAX_FORMULA_CHARS};
-pub(crate) use grid::{CellOut, GridCell, SheetGrid, SheetState};
+pub(crate) use grid::MAX_FORMULA_CHARS;
+use grid::{to_a1, to_relative};
+pub(crate) use grid::{CellOut, Cells, GridCell, GridReader, SheetGrid, SheetState};
 
 pub struct Xlsx<'p> {
     pkg: &'p Package,

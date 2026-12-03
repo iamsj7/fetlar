@@ -284,7 +284,7 @@ pub(super) fn grid(
             opts.limits.max_cells
         )));
     }
-    let mut cells = std::collections::BTreeMap::new();
+    let mut cells = crate::xlsx::Cells::new();
     for (r, row) in p.rows.into_iter().enumerate() {
         for (c, v) in row.into_iter().enumerate() {
             if v.is_empty() {
