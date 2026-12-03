@@ -406,14 +406,15 @@ impl Job {
         }
     }
 
-    /// Read a file's bytes and render them: the output text (without the final newline) and the warnings,
-    /// or the exit code and the message for an unreadable file. The time limit starts now.
+    /// Read a file's bytes and render them: the output (Markdown, text and JSON are written later, as they are
+    /// produced) and the warnings, or the exit code and the message for an unreadable file. The time limit
+    /// starts now.
     fn convert(
         &self,
         data: Vec<u8>,
         format: Option<fetlar::InputFormat>,
         name: &str,
-    ) -> Result<(Vec<u8>, Vec<String>), (u8, String)> {
+    ) -> Result<(Rendered, Vec<String>), (u8, String)> {
         let mut opts = Options {
             images: self.images,
             notes: self.notes,
@@ -444,9 +445,10 @@ impl Job {
             (code, format!("{}{detail}", safe(&e.to_string())))
         })?;
         let out = match self.to {
-            To::Markdown | To::Md => doc.to_markdown(&self.render).into_bytes(),
-            To::Text | To::Txt => doc.to_text(&self.render).into_bytes(),
-            To::Json => doc.to_json(!self.compact).into_bytes(),
+            To::Markdown | To::Md | To::Text | To::Txt | To::Json => {
+                let warnings = doc.warnings.clone();
+                return Ok((Rendered::Doc(doc), warnings));
+            }
             // A self-contained page with every text escaped and no scripts (what macOS Quick Look shows);
             // long tables and files are cut, with a note on the page.
             To::Html => doc.to_html(name, 8 << 20).0.into_bytes(),
@@ -458,19 +460,36 @@ impl Job {
                 .to_xlsx(&fetlar::write::xlsx::XlsxOptions::default())
                 .map_err(|e| (74, safe(&e.to_string())))?,
         };
-        Ok((out, doc.warnings))
+        Ok((Rendered::Bytes(out), doc.warnings))
+    }
+
+    /// The output and, for text, a final newline. Markdown, text and JSON are written as they are rendered, so
+    /// a large output is never held in memory whole; a Word or Excel file is written as it is.
+    pub(crate) fn write_output<W: Write>(&self, w: &mut W, out: &Rendered) -> std::io::Result<()> {
+        match out {
+            Rendered::Bytes(b) => w.write_all(b)?,
+            Rendered::Doc(doc) => match self.to {
+                To::Text | To::Txt => doc.write_text(&self.render, w)?,
+                To::Json => doc.write_json(!self.compact, &mut *w)?,
+                _ => doc.write_markdown(&self.render, w)?,
+            },
+        }
+        if !self.binary() {
+            w.write_all(b"\n")?;
+        }
+        w.flush()
     }
 }
 
-/// The output and, for text, a final newline, written separately so a large output is never copied to
-/// append one byte. A Word or Excel file is written as it is.
-pub(crate) fn write_output(w: &mut dyn Write, out: &[u8], text: bool) -> std::io::Result<()> {
-    w.write_all(out)?;
-    if text {
-        w.write_all(b"\n")?;
-    }
-    w.flush()
+/// What a conversion produced: a document still to be rendered as Markdown, text or JSON, or the bytes of the
+/// other formats.
+pub(crate) enum Rendered {
+    Doc(fetlar::Document),
+    Bytes(Vec<u8>),
 }
+
+/// Bytes buffered before a write to the output.
+const OUT_BUF: usize = 64 * 1024;
 
 fn run(cli: Cli) -> ExitCode {
     // A first argument that is no file but looks like a command (an MCP tool name, a typo).
@@ -525,11 +544,14 @@ fn run(cli: Cli) -> ExitCode {
     for w in &warnings {
         eprintln!("fetlar: warning: {}", safe(w));
     }
-    let text = !job.binary();
     let res = match &cli.output {
-        Some(path) => std::fs::File::create(path)
-            .and_then(|f| write_output(&mut std::io::BufWriter::new(f), &out, text)),
-        None => write_output(&mut std::io::stdout().lock(), &out, text),
+        Some(path) => std::fs::File::create(path).and_then(|f| {
+            job.write_output(&mut std::io::BufWriter::with_capacity(OUT_BUF, f), &out)
+        }),
+        None => job.write_output(
+            &mut std::io::BufWriter::with_capacity(OUT_BUF, std::io::stdout().lock()),
+            &out,
+        ),
     };
     if let Err(e) = res {
         if e.kind() != std::io::ErrorKind::BrokenPipe {

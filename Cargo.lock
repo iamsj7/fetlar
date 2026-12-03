@@ -551,6 +551,7 @@ dependencies = [
  "html-escape",
  "html5gum",
  "libc",
+ "memchr",
  "quick-xml",
  "rayon",
  "regex",

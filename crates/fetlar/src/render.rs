@@ -5,6 +5,92 @@ use crate::normalize::{apply, apply_cow, Normalize};
 use crate::render_marks;
 use crate::util::{has_text, is_digit, is_space, rstrip, strip};
 use std::borrow::Cow;
+use std::ops::{Deref, DerefMut};
+
+/// Rendered text as it is produced: kept in a `String` (the `to_markdown` and `to_text` functions), or written
+/// to a writer in chunks of about [`CHUNK`] bytes, so that a large document never needs its whole output in
+/// memory. The renderers push into it as into a `String` and call [`Out::spill`] where a chunk may end.
+pub(crate) struct Out<'w> {
+    buf: String,
+    sink: Option<&'w mut dyn std::io::Write>,
+    /// Bytes already handed to the writer.
+    written: usize,
+    err: Option<std::io::Error>,
+}
+
+/// Bytes kept before they are handed to the writer.
+const CHUNK: usize = 256 * 1024;
+
+impl Out<'static> {
+    /// Everything kept in memory.
+    pub(crate) fn string() -> Out<'static> {
+        Out {
+            buf: String::new(),
+            sink: None,
+            written: 0,
+            err: None,
+        }
+    }
+}
+
+impl<'w> Out<'w> {
+    /// Written to `w` as it is produced.
+    pub(crate) fn writer(w: &'w mut dyn std::io::Write) -> Out<'w> {
+        Out {
+            buf: String::with_capacity(CHUNK),
+            sink: Some(w),
+            written: 0,
+            err: None,
+        }
+    }
+
+    /// Everything produced so far, written or not.
+    pub(crate) fn len(&self) -> usize {
+        self.written + self.buf.len()
+    }
+
+    /// Hand the text so far to the writer once a chunk is full (nothing for a `String`).
+    #[inline]
+    pub(crate) fn spill(&mut self) {
+        if self.buf.len() >= CHUNK {
+            self.drain();
+        }
+    }
+
+    fn drain(&mut self) {
+        if let Some(w) = self.sink.as_mut() {
+            if self.err.is_none() {
+                if let Err(e) = w.write_all(self.buf.as_bytes()) {
+                    self.err = Some(e);
+                }
+            }
+            self.written += self.buf.len();
+            self.buf.clear();
+        }
+    }
+
+    /// The text (for a `String`), or the rest written and the first write error.
+    pub(crate) fn finish(mut self) -> std::io::Result<String> {
+        self.drain();
+        match self.err {
+            Some(e) => Err(e),
+            None => Ok(self.buf),
+        }
+    }
+}
+
+impl Deref for Out<'_> {
+    type Target = String;
+    fn deref(&self) -> &String {
+        &self.buf
+    }
+}
+
+impl DerefMut for Out<'_> {
+    fn deref_mut(&mut self) -> &mut String {
+        &mut self.buf
+    }
+}
 
 /// How tables are written in markdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -219,7 +305,7 @@ fn md_cell<'b>(buf: &'b mut String, c: &str) -> &'b str {
 }
 
 /// A table (or chart data) in markdown, appended to `out`. Nothing is written for a table without rows.
-fn table_md_into(out: &mut String, b: &Block, norm: Normalize, md_tables: MdTables) {
+fn table_md_into(out: &mut Out, b: &Block, norm: Normalize, md_tables: MdTables) {
     let rows: Vec<Vec<Cow<str>>> = b
         .rows
         .iter()
@@ -240,7 +326,7 @@ fn table_md_into(out: &mut String, b: &Block, norm: Normalize, md_tables: MdTabl
             "<table dir=\"ltr\">"
         });
         let cells = b.cell_spans(true);
-        let row = |out: &mut String, i: usize, r: &[Cow<str>], tag: &str| {
+        let row = |out: &mut Out, i: usize, r: &[Cow<str>], tag: &str| {
             out.push_str("\n<tr>");
             for (j, c) in r.iter().enumerate() {
                 let (rs, cs) = match cells.get(i).and_then(|row| row.get(j)) {
@@ -266,6 +352,7 @@ fn table_md_into(out: &mut String, b: &Block, norm: Normalize, md_tables: MdTabl
                 out.push('>');
             }
             out.push_str("</tr>");
+            out.spill();
         };
         if hr > 0 {
             out.push_str("\n<thead>");
@@ -282,7 +369,7 @@ fn table_md_into(out: &mut String, b: &Block, norm: Normalize, md_tables: MdTabl
         return;
     }
     let mut buf = String::new();
-    let mut row = |out: &mut String, at: usize, r: &[Cow<str>]| {
+    let mut row = |out: &mut Out, at: usize, r: &[Cow<str>]| {
         out.push_str("| ");
         for (j, c) in r.iter().enumerate() {
             if j > 0 {
@@ -294,6 +381,7 @@ fn table_md_into(out: &mut String, b: &Block, norm: Normalize, md_tables: MdTabl
             }
         }
         out.push_str(" |");
+        out.spill();
     };
     row(out, 0, head);
     out.push_str("\n|");
@@ -321,15 +409,15 @@ pub fn markdown(
     md_tables: MdTables,
     image_md: Option<&dyn Fn(&Block) -> String>,
 ) -> String {
-    let mut out = String::new();
+    let mut out = Out::string();
     render_marks::reset_budget();
     markdown_into(&mut out, blocks, norm, md_tables, image_md);
-    out
+    out.finish().unwrap_or_default()
 }
 
 /// [`markdown`], appended to `out` (tables are written in place rather than built and copied).
 pub(crate) fn markdown_into(
-    out: &mut String,
+    out: &mut Out,
     blocks: &[Block],
     norm: Normalize,
     md_tables: MdTables,
@@ -377,6 +465,7 @@ pub(crate) fn markdown_into(
                     out.push_str(&l);
                 }
                 prev_list = is_list;
+                out.spill();
                 continue;
             }
             Kind::Image => {
@@ -427,6 +516,7 @@ pub(crate) fn markdown_into(
         }
         out.push_str(&s);
         prev_list = is_list;
+        out.spill();
     }
 }
 
@@ -484,21 +574,21 @@ pub fn text(
     norm: Normalize,
     image_text: Option<&dyn Fn(&Block) -> String>,
 ) -> String {
-    let mut out = String::new();
+    let mut out = Out::string();
     text_into(&mut out, blocks, norm, image_text);
-    out
+    out.finish().unwrap_or_default()
 }
 
 /// [`text`], appended to `out`.
 pub(crate) fn text_into(
-    out: &mut String,
+    out: &mut Out,
     blocks: &[Block],
     norm: Normalize,
     image_text: Option<&dyn Fn(&Block) -> String>,
 ) {
     // Lines joined by newlines.
     let mut first = true;
-    let mut line = |out: &mut String| {
+    let mut line = |out: &mut Out| {
         if !first {
             out.push('\n');
         }
@@ -524,6 +614,7 @@ pub(crate) fn text_into(
                         out.push(if ch == '\n' { ' ' } else { ch });
                     }
                 }
+                out.spill();
             }
             for l in timeline_lines(b, &|t| one_line(&apply(norm, t))) {
                 line(out);
@@ -558,6 +649,7 @@ pub(crate) fn text_into(
                     line(out);
                     out.push_str(rstrip(&t));
                 }
+                out.spill();
                 continue;
             }
         };
@@ -565,6 +657,7 @@ pub(crate) fn text_into(
             line(out);
             out.push_str(rstrip(&s));
         }
+        out.spill();
     }
 }
 

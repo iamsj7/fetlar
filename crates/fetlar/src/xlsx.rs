@@ -903,6 +903,10 @@ impl<'p> Xlsx<'p> {
                 "Malformed XML in the Office file (unclosed element)",
             ));
         }
+        // Every cell is in `grid` now: the sheet's XML goes before the table is built from it, which keeps the
+        // memory of a large sheet (one per thread when sheets are read at once) to the cells alone.
+        drop(reader);
+        drop(src);
         self.pkg.check_time()?;
         for r in &hidden_rows {
             grid.remove(r);
