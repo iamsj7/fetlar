@@ -113,6 +113,24 @@ pub fn unpacked_size(path: &std::path::Path) -> Option<u64> {
     Some(total)
 }
 
+/// The expanded sizes of the XML parts of a zip file (an Office file), from its central directory only: their
+/// total and the largest one (pictures and other media are left out). `None` when it is not a zip file or
+/// cannot be read.
+pub fn unpacked_xml_sizes(path: &std::path::Path) -> Option<(u64, u64)> {
+    let f = std::fs::File::open(path).ok()?;
+    let mut z = ZipArchive::new(std::io::BufReader::new(f)).ok()?;
+    let (mut total, mut largest) = (0u64, 0u64);
+    for i in 0..z.len() {
+        let e = z.by_index_raw(i).ok()?;
+        let name = e.name().ok()?.to_ascii_lowercase();
+        if name.ends_with(".xml") || name.ends_with(".rels") || name.ends_with(".vml") {
+            total = total.saturating_add(e.size());
+            largest = largest.max(e.size());
+        }
+    }
+    Some((total, largest))
+}
+
 /// How often the hot loops read the clock (every this many calls to [`Package::over_time`]).
 const TICKS_PER_CLOCK_READ: u32 = 256;
 

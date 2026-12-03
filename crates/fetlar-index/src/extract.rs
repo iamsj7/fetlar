@@ -12,7 +12,7 @@
 //! with [`fetlar::cells`], so a hit can say `Budget!C14`.
 
 use fetlar::cells::SheetCells;
-use fetlar::{Block, DocKind, Document, Kind};
+use fetlar::{Block, DocKind, Document, Kind, Page};
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -85,15 +85,9 @@ pub fn locations_with_cells(
     match doc.kind {
         DocKind::Xlsx => {
             for p in &doc.pages {
-                let name = p.title.clone().unwrap_or_else(|| format!("{}", p.number));
+                let name = sheet_name(p);
                 let grid = sheets.and_then(|s| s.iter().find(|g| g.name == name));
-                let lines = sheet_lines(&p.blocks, grid, deadline);
-                push_split(
-                    &mut out,
-                    &format!("Sheet: {name}"),
-                    lines,
-                    grid.map(|_| name.as_str()),
-                );
+                sheet_into(&mut out, p, &name, grid, deadline);
             }
         }
         DocKind::Pptx => {
@@ -123,6 +117,80 @@ pub fn locations_with_cells(
         }
     }
     out
+}
+
+fn sheet_name(p: &Page) -> String {
+    p.title.clone().unwrap_or_else(|| format!("{}", p.number))
+}
+
+fn sheet_into(
+    out: &mut Vec<Location>,
+    p: &Page,
+    name: &str,
+    grid: Option<&SheetCells>,
+    deadline: Option<Instant>,
+) {
+    let lines = sheet_lines(&p.blocks, grid, deadline);
+    push_split(out, &format!("Sheet: {name}"), lines, grid.map(|_| name));
+}
+
+/// The locations of one sheet of a workbook read a sheet at a time ([`fetlar::cells::read_by_sheet`]): with
+/// `grid` (the sheet's own cells) what [`locations_with_cells`] gives for this page, and, when the cells may
+/// still have to be dropped, the locations without them (`None` when they are the same ones with `cells`
+/// left out).
+fn sheet_locations(
+    p: &Page,
+    grid: Option<&SheetCells>,
+    deadline: Option<Instant>,
+) -> (Vec<Location>, Option<Vec<Location>>) {
+    let name = sheet_name(p);
+    let mut with = Vec::new();
+    sheet_into(&mut with, p, &name, grid, deadline);
+    // With cells a table title's line breaks become spaces; without them they stay.
+    let differs = grid.is_some()
+        && p.blocks
+            .iter()
+            .any(|b| b.is_table() && b.title.as_deref().is_some_and(|t| t.contains('\n')));
+    let without = differs.then(|| {
+        let mut v = Vec::new();
+        sheet_into(&mut v, p, &name, None, deadline);
+        v
+    });
+    (with, without)
+}
+
+/// The locations of an `.xlsx` workbook, cut a sheet at a time while it is read
+/// ([`fetlar::cells::read_by_sheet`]): the ones [`locations_with_cells`] gives for the document of
+/// [`fetlar::cells::read_with_cells`] with its cells (or, when it gives none, those of
+/// [`fetlar::cells::read_cells`]), without the whole document, its cells and its locations in memory at once.
+/// A sheet's cells are matched to its text with `align_for` of time from when the sheet was read. `Ok(None)`
+/// when the workbook cannot be read this way (see [`fetlar::cells::BySheet::NotRead`]).
+pub fn workbook_locations(
+    data: Vec<u8>,
+    opts: &fetlar::Options,
+    align_for: std::time::Duration,
+) -> fetlar::Result<Option<Vec<Location>>> {
+    let mut parts: Vec<(Vec<Location>, Option<Vec<Location>>)> = Vec::new();
+    let read = fetlar::cells::read_by_sheet(data, opts, &mut |page, grid| {
+        let deadline = Instant::now() + align_for;
+        parts.push(sheet_locations(&page, grid.as_ref(), Some(deadline)));
+    })?;
+    let fetlar::cells::BySheet::Read { cells } = read else {
+        return Ok(None);
+    };
+    Ok(Some(
+        parts
+            .into_iter()
+            .flat_map(|(with, without)| match (cells, without) {
+                (true, _) => with,
+                (false, Some(without)) => without,
+                (false, None) => with
+                    .into_iter()
+                    .map(|l| Location { cells: None, ..l })
+                    .collect(),
+            })
+            .collect(),
+    ))
 }
 
 /// Word and HTML: split at headings.
@@ -373,7 +441,6 @@ fn push_split(out: &mut Vec<Location>, label: &str, lines: Vec<Line>, sheet: Opt
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
-    use fetlar::Page;
 
     fn doc(kind: DocKind, pages: Vec<Page>) -> Document {
         Document {

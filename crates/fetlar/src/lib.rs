@@ -49,7 +49,7 @@ pub use model::{
     Kind, Lane, Media, Page, Rgb, RgbHex, Role, Span, TextMark,
 };
 pub use normalize::Normalize;
-pub use pkg::unpacked_size;
+pub use pkg::{unpacked_size, unpacked_xml_sizes};
 pub use render::MdTables;
 
 use pkg::{parse_xml, Package, P, S, W};
