@@ -196,7 +196,9 @@ fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
     let (kind, pages) = match (tn.namespace().unwrap_or(""), tn.name()) {
         (W, "document") => (
             DocKind::Docx,
-            docx::Docx::new(&pkg, &main, &mut images, opts.hidden, opts.marks)?.pages(&doc)?,
+            docx::Docx::new(&pkg, &main, &mut images, opts.hidden, opts.marks)?
+                .with_diagrams(opts.diagrams)
+                .pages(&doc)?,
         ),
         (P, "presentation") => (
             DocKind::Pptx,
@@ -205,6 +207,7 @@ fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
         (S, "workbook") => {
             let (pages, w) = xlsx::Xlsx::new(&pkg, &main, opts.parallel, opts.hidden)?
                 .with_marks(opts.marks)
+                .with_diagrams(opts.diagrams)
                 .pages(&doc)?;
             warnings = w;
             (DocKind::Xlsx, pages)

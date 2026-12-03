@@ -15,7 +15,7 @@ use crate::util::{has_text, int_or, rtl_text, safe_url, strip};
 use crate::xml::{
     attr, child, children, is, iter, iter_outside, join_text, kids, math_text, on, text, Node,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Runs smaller than 2 pt are invisible in practice (a hidden-text trick); skipped.
@@ -132,6 +132,7 @@ pub struct Docx<'p> {
     hidden: bool,
     /// Read formatting and annotations (`--marks`).
     marks: bool,
+    diagrams: crate::DiagramMode,
     /// Comment ids in the order they are met, with their labels ("c1").
     comment_ids: Vec<String>,
     /// Position of each comment id in `comment_ids`.
@@ -275,6 +276,7 @@ impl<'p> Docx<'p> {
             depth: 0,
             hidden,
             marks,
+            diagrams: crate::DiagramMode::Off,
             comment_ids: Vec::new(),
             comment_index: HashMap::new(),
             mark_total: 0,
@@ -284,6 +286,12 @@ impl<'p> Docx<'p> {
         d.load_styles()?;
         d.load_numbering()?;
         Ok(d)
+    }
+
+    /// Read connector diagrams too (`Options::diagrams`).
+    pub fn with_diagrams(mut self, mode: crate::DiagramMode) -> Docx<'p> {
+        self.diagrams = mode;
+        self
     }
 
     // ---- styles / numbering ----
@@ -900,7 +908,30 @@ impl<'p> Docx<'p> {
     /// Text boxes, charts, SmartArt and pictures inside a drawing, as extra blocks after the paragraph.
     fn drawing(&mut self, el: Node, extras: &mut Vec<Block>) {
         let stop = (W, "txbxContent");
+        // Connector diagrams (groups and canvases of shapes): the diagram takes its shapes' text.
+        let mut taken: HashSet<String> = HashSet::new();
+        if self.diagrams != crate::DiagramMode::Off {
+            let (shapes, lines) = crate::diagram::docx::collect(el, &|| self.pkg.over_time());
+            let page = crate::diagram::docx::page_of(&shapes);
+            let built = crate::diagram::resolve::build(&shapes, &lines, page, self.diagrams, false);
+            for b in built {
+                let rtl =
+                    b.diagram.nodes.iter().filter(|n| n.rtl).count() * 2 > b.diagram.nodes.len();
+                let text = crate::diagram::render::lines(&b.diagram, rtl).join("\n");
+                extras.push(Block::diagram(text, rtl, b.diagram));
+                taken.extend(b.consumed);
+            }
+        }
         for txbx in iter_outside(el, W, "txbxContent", stop) {
+            if !taken.is_empty() {
+                let owner = txbx
+                    .ancestors()
+                    .find(|a| a.tag_name().name() == "wsp")
+                    .map(crate::diagram::docx::shape_id);
+                if owner.is_some_and(|o| taken.contains(&o)) {
+                    continue;
+                }
+            }
             let b = self.blocks(txbx);
             extras.extend(b);
         }
