@@ -205,3 +205,19 @@ fn many_flagged_empty_anchors_are_capped() {
     );
     assert!(!md(&d).contains("watermark"));
 }
+
+#[test]
+fn wordart_watermark_skips_hidden_runs() {
+    // Word does not show a run with w:vanish, so it is not part of the watermark (unless --hidden).
+    let header = r#"<w:p><w:r><w:drawing><wp:anchor><wp:docPr id="1" name="PowerPlusWaterMarkObject1"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="textPlain"/></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>DRAFT</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>PLANTED</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>"#;
+    let data = docx_with_header(&para("Body text."), header);
+    let m = md(&read_bytes(data.clone(), &marks()).unwrap());
+    assert!(m.contains("[watermark: DRAFT]"), "{m}");
+    assert!(!m.contains("PLANTED"), "{m}");
+    let all = Options {
+        hidden: true,
+        ..marks()
+    };
+    let m = md(&read_bytes(data, &all).unwrap());
+    assert!(m.contains("[watermark: DRAFTPLANTED]"), "{m}");
+}

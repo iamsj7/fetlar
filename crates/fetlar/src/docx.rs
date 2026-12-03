@@ -1543,6 +1543,7 @@ impl<'p> Docx<'p> {
                 found.extend(watermarks(
                     doc.root_element(),
                     self.pkg.limits.max_nesting.saturating_mul(4),
+                    &|r| self.run_hidden(r),
                 ));
             }
             for mut b in found {
@@ -1708,8 +1709,8 @@ const MAX_WATERMARK_NODES: usize = 200_000;
 
 /// The watermarks of a header part, one annotation block each: the words of a text watermark (VML
 /// `v:textpath`, or a DrawingML WordArt shape) and the alt text of a picture watermark. One walk over the
-/// part, bounded in depth, nodes and results.
-fn watermarks(root: Node, max_depth: usize) -> Vec<Block> {
+/// part, bounded in depth, nodes and results. `hidden` tells a run Word does not show (as in the body).
+fn watermarks(root: Node, max_depth: usize, hidden: &dyn Fn(Node) -> bool) -> Vec<Block> {
     let mut found: Vec<(String, bool)> = Vec::new();
     // Anchors (and inline drawings) met, with whether they hold or are named as a watermark.
     let mut anchors: Vec<(Node, bool, Vec<String>)> = Vec::new();
@@ -1742,9 +1743,14 @@ fn watermarks(root: Node, max_depth: usize) -> Vec<Block> {
         } else if let (true, Some(i)) = (is(n, W, "p") || is(n, W, "t"), anchor) {
             // The words of the anchor's own paragraphs, collected in this walk (bounded in size).
             if let Some(words) = anchors.get_mut(i).map(|a| &mut a.2) {
+                let shown = || !n.parent().is_some_and(|r| is(r, W, "r") && hidden(r));
                 if is(n, W, "p") {
                     words.push(String::new());
-                } else if let Some(last) = words.last_mut().filter(|l| l.len() < 4096) {
+                } else if let Some(last) = words
+                    .last_mut()
+                    .filter(|l| l.len() < 4096)
+                    .filter(|_| shown())
+                {
                     last.push_str(text(n));
                 }
             }
