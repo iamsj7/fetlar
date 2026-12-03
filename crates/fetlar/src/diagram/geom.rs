@@ -163,6 +163,7 @@ pub(crate) fn bbox_of(points: &[(f64, f64)]) -> Rect {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

@@ -3,3 +3,4 @@
 //! each format (PowerPoint, Word, Excel) collect plain shapes and lines and hand them to [`resolve::build`].
 
 pub(crate) mod geom;
+pub(crate) mod resolve;
