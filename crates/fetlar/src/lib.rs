@@ -12,6 +12,7 @@
 
 pub mod cells;
 mod chart;
+mod diagram;
 pub mod diff;
 mod docx;
 mod error;

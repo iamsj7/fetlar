@@ -1,0 +1,5 @@
+#![allow(dead_code)] // wired up by the format readers in later tasks
+//! Reading diagrams: shapes and connectors become a graph of steps and links. Format-free; the readers of
+//! each format (PowerPoint, Word, Excel) collect plain shapes and lines and hand them to [`resolve::build`].
+
+pub(crate) mod geom;
