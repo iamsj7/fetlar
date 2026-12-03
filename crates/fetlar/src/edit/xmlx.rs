@@ -95,11 +95,6 @@ pub(crate) fn text_of(n: &Node) -> String {
         .collect()
 }
 
-/// The value of an attribute in a namespace.
-pub(crate) fn attr<'a>(n: &Node<'a, '_>, ns: &str, name: &str) -> Option<&'a str> {
-    n.attribute((ns, name))
-}
-
 /// `w:` for the prefix the document uses for a namespace, or nothing for the default namespace.
 pub(crate) fn prefix_of(root: &Node, ns: &str) -> String {
     match root.lookup_prefix(ns) {

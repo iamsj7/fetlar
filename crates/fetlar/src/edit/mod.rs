@@ -23,9 +23,6 @@
 //! println!("{} edits applied", report.applied.len());
 //! ```
 
-// Lifted as the Word, Excel and PowerPoint edits land (Tasks E2 to E5).
-#![allow(dead_code)]
-
 mod docx;
 mod pptx;
 mod runs;
