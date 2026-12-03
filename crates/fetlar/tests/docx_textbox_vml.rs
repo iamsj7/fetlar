@@ -162,3 +162,30 @@ fn altcontent_textbox_once() {
         assert_eq!(count(&m, "Same words"), 1, "{m}");
     }
 }
+
+#[test]
+fn nested_anchors_watermark_scan_is_linear() {
+    // An anchor inside a text box inside an anchor ... 400 deep, each a WordArt watermark with words.
+    let depth = 400;
+    let mut x = String::from("<w:p><w:r><w:t>deep</w:t></w:r></w:p>");
+    for i in 0..depth {
+        x = format!(
+            r#"<w:p><w:r><w:drawing><wp:anchor><wp:docPr id="{i}" name="PowerPlusWaterMarkObject{i}"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="textPlain"/></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>W{i}</w:t></w:r></w:p>{x}</w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>"#
+        );
+    }
+    let data = docx_with_header(&para("Body text."), &x);
+    let t0 = std::time::Instant::now();
+    let d = read_bytes(data, &marks()).unwrap();
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        t0.elapsed()
+    );
+    let n = json(&d)["pages"][0]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b.get("watermark").is_some())
+        .count();
+    assert!(n > 0 && n <= 16, "{n}");
+}

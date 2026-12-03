@@ -1476,7 +1476,10 @@ impl<'p> Docx<'p> {
             let mut found = self.blocks(doc.root_element());
             self.in_header = false;
             if self.marks && in_header {
-                found.extend(watermarks(doc.root_element()));
+                found.extend(watermarks(
+                    doc.root_element(),
+                    self.pkg.limits.max_nesting.saturating_mul(4),
+                ));
             }
             for mut b in found {
                 let key_text = if b.text.is_empty() {
@@ -1568,45 +1571,83 @@ fn is_watermark_shape(n: Node) -> bool {
             .is_some_and(|name| name.to_lowercase().contains("watermark"))
 }
 
+/// Most watermarks reported for one header part, nodes walked and nesting followed.
+const MAX_WATERMARKS: usize = 16;
+const MAX_WATERMARK_NODES: usize = 200_000;
+
 /// The watermarks of a header part, one annotation block each: the words of a text watermark (VML
-/// `v:textpath`, or a DrawingML WordArt shape) and the alt text of a picture watermark.
-fn watermarks(root: Node) -> Vec<Block> {
+/// `v:textpath`, or a DrawingML WordArt shape) and the alt text of a picture watermark. One walk over the
+/// part, bounded in depth, nodes and results.
+fn watermarks(root: Node, max_depth: usize) -> Vec<Block> {
     let mut found: Vec<(String, bool)> = Vec::new();
-    for shape in iter(root, V, "shape") {
-        if let Some(t) = child(shape, V, "textpath").and_then(|t| t.attribute("string")) {
-            found.push((t.to_string(), false));
-        } else if child(shape, V, "imagedata").is_some() {
-            let named = shape
-                .attribute("id")
-                .is_some_and(|i| i.to_lowercase().contains("watermark"));
-            let alt = shape.attribute("alt").filter(|a| has_text(a));
-            if let (true, Some(alt)) = (named, alt) {
-                found.push((alt.to_string(), true));
+    // Anchors (and inline drawings) met, with whether they hold or are named as a watermark.
+    let mut anchors: Vec<(Node, bool)> = Vec::new();
+    // (node, depth, nearest enclosing anchor)
+    let mut stack: Vec<(Node, usize, Option<usize>)> = vec![(root, 0, None)];
+    let mut nodes = 0usize;
+    while let Some((n, depth, anchor)) = stack.pop() {
+        nodes += 1;
+        if nodes > MAX_WATERMARK_NODES {
+            break;
+        }
+        let mut here = anchor;
+        if is(n, V, "shape") {
+            if let Some(t) = child(n, V, "textpath").and_then(|t| t.attribute("string")) {
+                found.push((t.to_string(), false));
+            } else if child(n, V, "imagedata").is_some() {
+                let named = n
+                    .attribute("id")
+                    .is_some_and(|i| i.to_lowercase().contains("watermark"));
+                if let (true, Some(alt)) = (named, n.attribute("alt").filter(|a| has_text(a))) {
+                    found.push((alt.to_string(), true));
+                }
+            }
+        } else if is(n, WP, "anchor") || is(n, WP, "inline") {
+            let named = child(n, WP, "docPr")
+                .and_then(|d| d.attribute("name"))
+                .is_some_and(|name| name.to_lowercase().contains("watermark"));
+            anchors.push((n, named));
+            here = Some(anchors.len() - 1);
+        } else if is(n, A, "prstGeom")
+            && n.attribute("prst")
+                .is_some_and(|p| p.starts_with("textPlain"))
+        {
+            if let Some(i) = anchor {
+                if let Some(a) = anchors.get_mut(i) {
+                    a.1 = true;
+                }
+            }
+        }
+        if depth < max_depth {
+            // Reversed, so that the walk is in document order.
+            let at = stack.len();
+            stack.extend(kids(n).map(|k| (k, depth + 1, here)));
+            if let Some(added) = stack.get_mut(at..) {
+                added.reverse();
             }
         }
     }
-    for anchor in root
-        .descendants()
-        .filter(|n| is(*n, WP, "anchor") || is(*n, WP, "inline"))
-    {
-        let Some(doc_pr) = child(anchor, WP, "docPr") else {
+    for (anchor, flagged) in anchors {
+        if found.len() >= MAX_WATERMARKS {
+            break;
+        }
+        if !flagged {
             continue;
-        };
-        let named = doc_pr
-            .attribute("name")
-            .is_some_and(|n| n.to_lowercase().contains("watermark"));
-        if anchor.descendants().any(is_watermark_shape) || named {
-            let words: Vec<String> = iter(anchor, W, "p")
-                .map(|p| join_text(p, W, "t"))
-                .filter(|t| has_text(t))
-                .collect();
-            if !words.is_empty() {
-                found.push((words.join(" "), false));
-            } else if let Some(alt) = doc_pr.attribute("descr").filter(|a| has_text(a)) {
-                found.push((alt.to_string(), true));
-            }
+        }
+        let words: Vec<String> = iter(anchor, W, "p")
+            .map(|p| join_text(p, W, "t"))
+            .filter(|t| has_text(t))
+            .collect();
+        if !words.is_empty() {
+            found.push((words.join(" "), false));
+        } else if let Some(alt) = child(anchor, WP, "docPr")
+            .and_then(|d| d.attribute("descr"))
+            .filter(|a| has_text(a))
+        {
+            found.push((alt.to_string(), true));
         }
     }
+    found.truncate(MAX_WATERMARKS);
     found
         .into_iter()
         .map(|(text, picture)| {
