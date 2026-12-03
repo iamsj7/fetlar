@@ -310,9 +310,19 @@ mod tests {
         e.dir("work/a");
         e.dir("work/b");
         add_root_with(&e.idx(), &work, None, false).unwrap();
-        let tricky = work.join("a").join("..").join("b");
+        // Built as text, the way a person types it: on Windows `join("..")` on a verbatim (`\\?\`) path pops
+        // the last name at once, so the `..` would never reach the check.
+        let typed = |p: &Path, rest: &[&str]| {
+            let mut s = p.as_os_str().to_owned();
+            for r in rest {
+                s.push(std::path::MAIN_SEPARATOR_STR);
+                s.push(r);
+            }
+            PathBuf::from(s)
+        };
+        let tricky = typed(&work, &["a", "..", "b"]);
         assert!(msg(check_folder_with(&e.idx(), &tricky, None, false)).contains(".."));
-        let escape = work.join("..").join("other");
+        let escape = typed(&work, &["..", "other"]);
         e.dir("other");
         assert!(msg(check_folder_with(&e.idx(), &escape, None, false)).contains(".."));
         assert!(add_root_with(&e.idx(), &escape, None, false).is_err());
