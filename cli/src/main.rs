@@ -465,12 +465,12 @@ impl Job {
 
     /// The output and, for text, a final newline. Markdown, text and JSON are written as they are rendered, so
     /// a large output is never held in memory whole; a Word or Excel file is written as it is.
-    pub(crate) fn write_output(&self, w: &mut dyn Write, out: &Rendered) -> std::io::Result<()> {
+    pub(crate) fn write_output<W: Write>(&self, w: &mut W, out: &Rendered) -> std::io::Result<()> {
         match out {
             Rendered::Bytes(b) => w.write_all(b)?,
             Rendered::Doc(doc) => match self.to {
                 To::Text | To::Txt => doc.write_text(&self.render, w)?,
-                To::Json => doc.write_json(!self.compact, w)?,
+                To::Json => doc.write_json(!self.compact, &mut *w)?,
                 _ => doc.write_markdown(&self.render, w)?,
             },
         }

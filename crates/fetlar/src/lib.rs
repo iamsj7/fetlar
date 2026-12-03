@@ -407,7 +407,7 @@ impl Document {
 
     /// [`to_json`](Self::to_json), serialized straight to `w` (the same bytes). Give a buffered writer;
     /// `w` is not flushed.
-    pub fn write_json(&self, pretty: bool, w: &mut dyn std::io::Write) -> std::io::Result<()> {
+    pub fn write_json<W: std::io::Write>(&self, pretty: bool, w: W) -> std::io::Result<()> {
         let r = if pretty {
             serde_json::to_writer_pretty(w, self)
         } else {
