@@ -149,6 +149,14 @@ fn paragraphs<'a, 'i>(doc: &'a Document<'i>) -> Vec<Node<'a, 'i>> {
         .collect()
 }
 
+/// The paragraphs of the second copy of text boxes (`mc:Fallback`, drawn as VML), which Word 2007 shows.
+fn fallback_paragraphs<'a, 'i>(doc: &'a Document<'i>) -> Vec<Node<'a, 'i>> {
+    doc.descendants()
+        .filter(|n| is(n, W, "p"))
+        .filter(|n| n.ancestors().any(|a| is(&a, MC, "Fallback")))
+        .collect()
+}
+
 fn paragraph_has(src: &str, p: Node, find: &str) -> bool {
     let items = scan(src, p);
     !runs::find_in_runs(&run_texts(&items), find).is_empty()
@@ -556,8 +564,13 @@ fn replace_part(
         let doc = parse_xml(&text)?;
         let px = prefix_of(&doc.root_element(), W);
         let paras = paragraphs(&doc);
+        let real = paras.len();
+        // The Fallback copy of a text box is edited with the Choice copy, so both read the same; its
+        // matches are not counted, and it gets indexes after the real paragraphs.
+        let mut all = paras;
+        all.extend(fallback_paragraphs(&doc));
         let mut cands: Vec<(usize, Range<usize>, String, usize)> = Vec::new();
-        for (idx, p) in paras.iter().enumerate() {
+        for (idx, p) in all.iter().enumerate() {
             if idx % 64 == 0 {
                 ctx.tick()?;
             }
@@ -571,6 +584,7 @@ fn replace_part(
         if cands.is_empty() {
             break;
         }
+        cands.sort_by_key(|c| c.1.start);
         debug_assert!(sorted_ranges(&cands));
         // A paragraph that holds a text box with matches of its own waits for the next round: the inner
         // paragraphs are written first, so the outer one is not written over them.
@@ -585,7 +599,9 @@ fn replace_part(
             if deferred.contains(&idx) {
                 continue;
             }
-            hits.push((idx, n));
+            if idx < real {
+                hits.push((idx, n));
+            }
             edits.push((r, xml));
         }
         text = splice(&text, edits);
