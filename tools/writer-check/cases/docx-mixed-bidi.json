@@ -1,0 +1,57 @@
+{
+  "kind": "docx",
+  "about": "Arabic and English mixed in one paragraph, numbers and dates inside Arabic text, and punctuation at direction boundaries.",
+  "rtl": true,
+  "blocks": [
+    {
+      "type": "paragraph",
+      "rtl": true,
+      "runs": [
+        {
+          "text": "تم توقيع العقد مع شركة ",
+          "rtl": true
+        },
+        {
+          "text": "Example Systems"
+        },
+        {
+          "text": " بتاريخ 2026/03/01.",
+          "rtl": true
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "rtl": true,
+      "text": "المبلغ: 1,250.50 ريال (بدون ضريبة)."
+    },
+    {
+      "type": "paragraph",
+      "text": "English paragraph with an Arabic word: مرحبا, and back to English."
+    }
+  ],
+  "asserts": [
+    {
+      "part": "word/document.xml",
+      "xpath": "count(//w:r[w:rPr/w:rtl])",
+      "min": 2,
+      "about": "Arabic runs right to left"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:r[not(w:rPr/w:rtl)]/w:t[contains(.,'Example Systems')]",
+      "about": "Latin run inside Arabic stays left to right"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "count(//w:p[w:pPr/w:bidi])",
+      "min": 2,
+      "about": "Arabic paragraphs right to left"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:p[not(w:pPr/w:bidi)]//w:t[contains(.,'English paragraph')]",
+      "about": "English paragraph stays left to right"
+    }
+  ]
+}

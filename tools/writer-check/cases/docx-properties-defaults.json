@@ -1,0 +1,20 @@
+{
+  "kind": "docx",
+  "about": "Arabic document defaults (right-to-left paragraphs, Arabic language, a complex-script font) and custom document properties.",
+  "rtl": true,
+  "defaults": {"rtl": true, "cs_font": "Sakkal Majalla", "bidi_lang": "ar-OM", "size": 12},
+  "properties": {"title": "تقرير", "author": "المالية", "custom": {"Project": "Alpha", "Revision": 3, "Final": true}},
+  "blocks": [
+    {"type": "paragraph", "text": "فقرة تتبع الإعدادات الافتراضية لليمين إلى اليسار.", "rtl": true, "read_as": "فقرة تتبع الإعدادات الافتراضية لليمين إلى اليسار."}
+  ],
+  "asserts": [
+    {"part": "word/styles.xml", "xpath": "//w:docDefaults//w:rFonts[@w:cs='Sakkal Majalla']", "about": "default complex-script font"},
+    {"part": "word/styles.xml", "xpath": "//w:docDefaults//w:lang[@w:bidi='ar-OM']", "about": "default Arabic language"},
+    {"part": "word/styles.xml", "xpath": "//w:docDefaults//w:pPr/w:bidi", "about": "paragraphs right to left by default"},
+    {"part": "word/styles.xml", "xpath": "//w:docDefaults//w:sz[@w:val='24']", "about": "12 pt default size"},
+    {"part": "docProps/custom.xml", "xpath": "//cust:property[@name='Project']/vt:lpwstr[.='Alpha']", "about": "custom text property"},
+    {"part": "docProps/custom.xml", "xpath": "//cust:property[@name='Revision']/vt:i4[.='3']", "about": "custom number property"},
+    {"part": "docProps/custom.xml", "xpath": "//cust:property[@name='Final']/vt:bool[.='true']", "about": "custom boolean property"},
+    {"part": "docProps/core.xml", "xpath": "//dc:title[.='تقرير']", "about": "Arabic title"}
+  ]
+}

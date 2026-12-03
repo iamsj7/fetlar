@@ -1,0 +1,96 @@
+[package]
+name = "fetlar-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+fetlar = { path = "../crates/fetlar" }
+cfb = "0.16.0"
+serde_json = "1"
+zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
+
+# Its own workspace, so the main workspace's `cargo build/test` never sees it.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "read_any"
+path = "fuzz_targets/read_any.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zip_part"
+path = "fuzz_targets/zip_part.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "docx_html"
+path = "fuzz_targets/docx_html.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "numfmt"
+path = "fuzz_targets/numfmt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "normalize"
+path = "fuzz_targets/normalize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "docx_write"
+path = "fuzz_targets/docx_write.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "template_fill"
+path = "fuzz_targets/template_fill.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "csv"
+path = "fuzz_targets/csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html"
+path = "fuzz_targets/html.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xls"
+path = "fuzz_targets/xls.rs"
+test = false
+doc = false
+bench = false

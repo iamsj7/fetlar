@@ -1,0 +1,22 @@
+{
+  "kind": "docx",
+  "about": "A custom table style (header row, banded rows, borders) used by a table, a character style linked to a paragraph style, and a style that sets next paragraph style.",
+  "styles": [
+    {"id": "ReportTable", "name": "Report Table", "type": "table", "based_on": "TableNormal", "borders": {"style": "single", "width": 0.5, "color": "8EAADB"},
+     "first_row": {"bold": true, "color": "FFFFFF", "shading": "1F4E79"}, "band_rows": {"shading": "DEEAF6"}},
+    {"id": "Callout", "name": "Callout", "type": "paragraph", "based_on": "Normal", "next": "Normal", "link": "CalloutChar", "bold": true, "color": "C00000", "indent_left": 0.25, "quick": true},
+    {"id": "CalloutChar", "name": "Callout Char", "type": "character", "based_on": "DefaultParagraphFont", "link": "Callout", "bold": true, "color": "C00000"}
+  ],
+  "blocks": [
+    {"type": "paragraph", "style": "Callout", "text": "Mind the gap."},
+    {"type": "table", "style": "ReportTable", "borders": false, "header_rows": 1, "rows": [["Item", "Qty"], ["Pens", "10"], ["Ink", "4"], ["Paper", "25"]]}
+  ],
+  "asserts": [
+    {"part": "word/styles.xml", "xpath": "//w:style[@w:type='table' and @w:styleId='ReportTable']/w:tblStylePr[@w:type='firstRow']/w:tcPr/w:shd[@w:fill='1F4E79']", "about": "header row shading in the table style"},
+    {"part": "word/styles.xml", "xpath": "//w:style[@w:styleId='ReportTable']/w:tblStylePr[@w:type='band1Horz']/w:tcPr/w:shd[@w:fill='DEEAF6']", "about": "banded rows in the table style"},
+    {"part": "word/styles.xml", "xpath": "//w:style[@w:styleId='ReportTable']/w:tblPr/w:tblBorders/w:insideH", "about": "borders in the table style"},
+    {"part": "word/styles.xml", "xpath": "//w:style[@w:styleId='Callout']/w:link[@w:val='CalloutChar']", "about": "linked paragraph and character styles"},
+    {"part": "word/styles.xml", "xpath": "//w:style[@w:styleId='Callout']/w:next[@w:val='Normal']", "about": "next paragraph style"},
+    {"part": "word/document.xml", "xpath": "//w:tblPr/w:tblStyle[@w:val='ReportTable']", "about": "table uses the style"}
+  ]
+}

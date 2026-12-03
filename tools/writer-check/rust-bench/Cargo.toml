@@ -1,0 +1,20 @@
+[package]
+name = "writer-bench"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Writes the benchmark workloads with Rust Office writers (rust_xlsxwriter, docx-rs, csv)."
+
+# Not part of the Fetlar workspace.
+[workspace]
+
+[dependencies]
+rust_xlsxwriter = { version = "0.104", features = ["constant_memory", "ryu"] }
+docx-rs = "*"
+csv = "1"
+serde_json = "1"
+fetlar = { path = "../../../crates/fetlar", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1

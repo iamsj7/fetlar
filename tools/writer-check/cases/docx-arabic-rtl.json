@@ -1,0 +1,81 @@
+{
+  "kind": "docx",
+  "about": "A right-to-left Arabic document: an Arabic heading, paragraphs, a numbered list, and a right-to-left table.",
+  "rtl": true,
+  "blocks": [
+    {
+      "type": "heading",
+      "level": 1,
+      "text": "خطة الطوارئ",
+      "rtl": true
+    },
+    {
+      "type": "paragraph",
+      "text": "تهدف هذه الخطة إلى حماية الموظفين والزوار في حالات الطوارئ.",
+      "rtl": true
+    },
+    {
+      "type": "list_item",
+      "ordered": true,
+      "level": 0,
+      "text": "إخلاء المبنى فوراً",
+      "rtl": true
+    },
+    {
+      "type": "list_item",
+      "ordered": true,
+      "level": 0,
+      "text": "التوجه إلى نقطة التجمع",
+      "rtl": true
+    },
+    {
+      "type": "table",
+      "rtl": true,
+      "header_rows": 1,
+      "rows": [
+        [
+          "المسؤول",
+          "الهاتف"
+        ],
+        [
+          "مدير الأمن",
+          "0112345678"
+        ]
+      ]
+    }
+  ],
+  "asserts": [
+    {
+      "part": "word/document.xml",
+      "xpath": "count(//w:p[w:pPr/w:bidi])",
+      "min": 4,
+      "about": "Arabic paragraphs right to left (w:bidi)"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:body/w:sectPr/w:bidi",
+      "about": "right-to-left section (page layout)"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "count(//w:r[w:rPr/w:rtl])",
+      "min": 4,
+      "about": "Arabic runs marked right to left (w:rtl)"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:tblPr/w:bidiVisual",
+      "about": "right-to-left table"
+    },
+    {
+      "part": "word/*.xml",
+      "xpath": "//w:lang[@w:bidi='ar-SA']",
+      "about": "Arabic language tag for complex script"
+    },
+    {
+      "part": "word/*.xml",
+      "xpath": "//w:rFonts[@w:cs]",
+      "about": "complex-script (Arabic) font set"
+    }
+  ]
+}

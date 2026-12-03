@@ -1,0 +1,15 @@
+{
+  "kind": "docx",
+  "about": "An SVG picture with its PNG fallback, next to a PNG, with alternative text and a name.",
+  "blocks": [
+    {"type": "image", "src": "assets/logo.svg", "fallback": "assets/chart.png", "width_in": 2.0, "alt": "Company logo", "name": "Logo"},
+    {"type": "image", "src": "assets/chart.png", "width_in": 1.0, "height_in": 0.5, "alt": "Small chart", "align": "center"}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//wp:inline/wp:docPr[@descr='Company logo' and @name='Logo']", "about": "alternative text and name"},
+    {"part": "word/document.xml", "xpath": "//a:blip//asvg:svgBlip", "about": "SVG reference"},
+    {"part": "word/document.xml", "xpath": "//wp:inline/wp:extent[@cx='1828800' and @cy='914400']", "about": "SVG size follows its proportions"},
+    {"part": "word/document.xml", "xpath": "//wp:inline/wp:extent[@cx='914400' and @cy='457200']", "about": "explicit width and height"},
+    {"part": "word/media/*", "xpath": "true()", "about": "pictures stored", "binary": true}
+  ]
+}

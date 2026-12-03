@@ -1,0 +1,354 @@
+{
+ "kind": "docx",
+ "pages": [
+  {
+   "page": 1,
+   "title": null,
+   "blocks": [
+    {
+     "type": "header",
+     "text": "Example Trading LLC - Quarterly Operations Report",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Quarterly Operations Report",
+     "rtl": false,
+     "level": 1,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Document title: Operations Review Q3 2026",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Prepared by Example Trading LLC for the board, contract EX-2026-0042.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Summary",
+     "rtl": false,
+     "level": 1,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Revenue grew significantly in the third quarter[^1], driven by reexporting to new markets and Unbreakable delivery commitments.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Item code:\tEX-100\tQty:\t25",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Example Trading LLC\nBuilding 12, Example Street\nExample City 10001",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Operating temperature: 25°C. Copyright © 2026. Flow: intake → review → approval.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "See the operations portal for live dashboards.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Contract reference: EX-2026-0042[^2]",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Regional performance",
+     "rtl": false,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "table",
+     "text": "Region | Units sold |  | \n | Q1 | Q2 | Q3\nNorth | 1,200 | 1,350 | 1,500\nSouth | 980 | 1,010 | 1,120\nTotal | 2,180 | 2,360 | 2,620",
+     "rtl": false,
+     "rows": [
+      [
+       "Region",
+       "Units sold",
+       "",
+       ""
+      ],
+      [
+       "",
+       "Q1",
+       "Q2",
+       "Q3"
+      ],
+      [
+       "North",
+       "1,200",
+       "1,350",
+       "1,500"
+      ],
+      [
+       "South",
+       "980",
+       "1,010",
+       "1,120"
+      ],
+      [
+       "Total",
+       "2,180",
+       "2,360",
+       "2,620"
+      ]
+     ],
+     "spans": [
+      {
+       "row": 0,
+       "col": 0,
+       "rowspan": 2,
+       "colspan": 1
+      },
+      {
+       "row": 0,
+       "col": 1,
+       "rowspan": 1,
+       "colspan": 3
+      }
+     ],
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Unit counts exclude returns.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Contacts",
+     "rtl": false,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "table",
+     "text": "Office | Details\nHead office | \nBranch | Example City branch, Building 7",
+     "rtl": false,
+     "rows": [
+      [
+       "Office",
+       "Details"
+      ],
+      [
+       "Head office",
+       ""
+      ],
+      [
+       "Branch",
+       "Example City branch, Building 7"
+      ]
+     ],
+     "page": 1
+    },
+    {
+     "type": "table",
+     "text": "Phone | +1 555 0100\nEmail | ops@example.com",
+     "rtl": false,
+     "rows": [
+      [
+       "Phone",
+       "+1 555 0100"
+      ],
+      [
+       "Email",
+       "ops@example.com"
+      ]
+     ],
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Action items",
+     "rtl": false,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Expand the warehouse in Example City",
+     "rtl": false,
+     "level": 0,
+     "ordered": false,
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Phase 1: install new racking",
+     "rtl": false,
+     "level": 1,
+     "ordered": false,
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Phase 2: add cold storage",
+     "rtl": false,
+     "level": 1,
+     "ordered": false,
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Target temperature 2 to 8 degrees",
+     "rtl": false,
+     "level": 2,
+     "ordered": false,
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Hire two logistics coordinators",
+     "rtl": false,
+     "level": 0,
+     "ordered": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Timeline",
+     "rtl": false,
+     "level": 3,
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Approve the budget",
+     "rtl": false,
+     "level": 0,
+     "ordered": true,
+     "label": "1.",
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Sign the contracts",
+     "rtl": false,
+     "level": 0,
+     "ordered": true,
+     "label": "2.",
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Main contractor",
+     "rtl": false,
+     "level": 1,
+     "ordered": true,
+     "label": "a.",
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Electrical subcontractor",
+     "rtl": false,
+     "level": 1,
+     "ordered": true,
+     "label": "b.",
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Start the works",
+     "rtl": false,
+     "level": 0,
+     "ordered": true,
+     "label": "3.",
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Warehouse plan",
+     "rtl": false,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "The warehouse plan is summarised in the box below.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Key figure: 3 new loading bays",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Completion target: June 2026",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Gate clearance record:",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "ملخص باللغة العربية",
+     "rtl": false,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "ارتفعت الإيرادات بنسبة ١٢٪ في الربع الثالث، وبلغ عدد الشحنات ٣٬٤٥٠ شحنة.",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Prepared for internal planning; figures in USD.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "footnote",
+     "text": "Figures are unaudited and rounded to the nearest thousand.",
+     "rtl": false,
+     "label": "1"
+    },
+    {
+     "type": "footnote",
+     "text": "Contract numbers follow the EX-year-sequence scheme.",
+     "rtl": false,
+     "label": "2"
+    },
+    {
+     "type": "footer",
+     "text": "Example Trading LLC - Internal use",
+     "rtl": false,
+     "page": 1
+    }
+   ]
+  }
+ ]
+}

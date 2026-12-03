@@ -1,0 +1,10 @@
+{
+  "kind": "csv",
+  "about": "Arabic text, commas, quotes and line breaks inside fields. Excel must open it with the Arabic intact.",
+  "rows": [
+    ["الاسم", "المدينة", "ملاحظة"],
+    ["علي", "الرياض", "عميل جديد"],
+    ["Sara, Jr.", "جدة", "قالت \"شكراً\""],
+    ["Omar", "مسقط", "سطر أول\nسطر ثان"]
+  ]
+}

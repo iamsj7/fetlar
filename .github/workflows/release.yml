@@ -1,0 +1,120 @@
+# Build the fetlar binary for every platform and attach it to a GitHub release, with a
+# CycloneDX SBOM and build provenance attestations for the archives.
+#   git tag v0.1.0 && git push --tags
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { runner: macos-latest, target: aarch64-apple-darwin }
+          - { runner: macos-latest, target: x86_64-apple-darwin }
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: llvm-tools
+      - name: musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Test
+        if: "!contains(matrix.target, 'x86_64-apple')"
+        run: cargo test --release --locked --target ${{ matrix.target }}
+      # Profile-guided optimisation trained on the committed fixtures (15-25% faster). Where the
+      # instrumented binary cannot run or the target has no profiler runtime, a plain release build.
+      - name: Build
+        shell: bash
+        run: scripts/pgo-build.sh ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          name=fetlar-${GITHUB_REF_NAME}-${{ matrix.target }}
+          mkdir -p "dist/$name"
+          bin=target/${{ matrix.target }}/release/fetlar
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          cp "$bin" README.md LICENSE NOTICE THIRD-PARTY-NOTICES.txt "dist/$name/"
+          cd dist
+          if [[ "${{ matrix.target }}" == *windows* ]]; then
+            7z a "$name.zip" "$name" >/dev/null
+            sha256sum "$name.zip" > "$name.zip.sha256"
+          else
+            tar czf "$name.tar.gz" "$name"
+            shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sha256
+
+  # One CycloneDX (JSON) SBOM for the fetlar binary: every crate it can link on any
+  # platform, with versions, licences, hashes and package URLs.
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-cyclonedx
+      - name: Generate SBOM
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          cargo cyclonedx --manifest-path cli/Cargo.toml --format json --spec-version 1.5 \
+            --target all --override-filename sbom
+          mkdir -p dist
+          mv cli/sbom.json "dist/fetlar-${GITHUB_REF_NAME}-sbom.cdx.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: dist/*.cdx.json
+
+  publish:
+    needs: [build, sbom]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write  # attest-build-provenance: Sigstore signing via OIDC
+      attestations: write  # attest-build-provenance: store the attestation
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      # SLSA build provenance for every archive and the SBOM, verifiable with
+      # `gh attestation verify <file> --repo <owner>/<repo>`. Attestations on private
+      # repositories need GitHub Enterprise Cloud; on other plans this step fails, so it
+      # must not block the release.
+      - name: Attest build provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.cdx.json
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --prerelease

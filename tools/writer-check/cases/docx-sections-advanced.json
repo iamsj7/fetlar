@@ -1,0 +1,26 @@
+{
+  "kind": "docx",
+  "about": "Sections: a continuous break, a right-to-left Arabic section with Arabic-Indic page numbers and a right gutter, line numbers, vertical alignment, different headers and footers per section, even and odd pages.",
+  "sections": [
+    {"blocks": [{"type": "paragraph", "text": "First section, default header."}],
+     "headers": {"default": {"blocks": [{"type": "paragraph", "text": "Header one"}, {"type": "image", "src": "assets/chart.png", "width_in": 0.5, "alt": "Header picture"}]}, "even": "Even header"}, "footers": {"default": "Footer one", "even": "Even footer"}},
+    {"start": "continuous", "page_borders": {"style": "double", "width": 1.5, "color": "1F4E79"}, "columns": {"count": 2, "separator": true, "space": 0.4}, "line_numbers": {"count_by": 5, "restart": "section"},
+     "blocks": [{"type": "paragraph", "text": "Continuous section in two columns with line numbers."}]},
+    {"rtl": true, "rtl_gutter": true, "margins": {"gutter": 0.5, "left": 1, "right": 1, "top": 1, "bottom": 1}, "page_number_format": "hindiNumbers", "page_number_start": 1, "vertical_align": "center",
+     "headers": {"default": "رأس الصفحة"}, "footers": {"default": [{"text": "صفحة "}, {"field": "PAGE", "rtl": true}]},
+     "blocks": [{"type": "paragraph", "text": "قسم عربي بترقيم هندي.", "rtl": true}]}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:type[@w:val='continuous']", "about": "continuous section"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:lnNumType[@w:countBy='5' and @w:restart='newSection']", "about": "line numbers"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:cols[@w:num='2' and @w:sep='1']", "about": "two columns with a line between"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr[w:bidi and w:rtlGutter]/w:pgNumType[@w:fmt='hindiNumbers']", "about": "Arabic section, right gutter, Arabic-Indic page numbers"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:vAlign[@w:val='center']", "about": "vertical alignment"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:headerReference[@w:type='even']", "about": "even page header"},
+    {"part": "word/document.xml", "xpath": "count(//w:sectPr/w:headerReference)", "min": 3, "about": "headers of several sections"},
+    {"part": "word/settings.xml", "xpath": "//w:evenAndOddHeaders", "about": "odd and even pages setting"},
+    {"part": "word/header*.xml", "xpath": "//pic:pic", "about": "picture in a header"},
+    {"part": "word/_rels/header*.xml.rels", "xpath": "//rel:Relationship[@Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/image']", "about": "the header's own picture relationship"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:pgBorders/w:top[@w:val='double']", "about": "page borders"}
+  ]
+}

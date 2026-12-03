@@ -1,0 +1,202 @@
+{
+ "kind": "fill",
+ "target": "docx",
+ "about": "An Arabic official letter: right-to-left, a logo in the header, the date in Hijri and Gregorian, a loop of paragraphs, a conditional copy line and Arabic-Indic digits.",
+ "template": {
+  "kind": "docx",
+  "rtl": true,
+  "headers": {
+   "default": {
+    "blocks": [
+     {
+      "type": "paragraph",
+      "align": "center",
+      "text": "{{%logo | width:\"3cm\"}}"
+     },
+     {
+      "type": "paragraph",
+      "rtl": true,
+      "align": "center",
+      "text": "{{authority}}"
+     }
+    ]
+   }
+  },
+  "blocks": [
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "الرقم: {{ref | digits:\"arabic\"}}"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "التاريخ: {{date | hijri:\"d mmmm yyyy\"}} هـ الموافق {{date | date:\"d mmmm yyyy\":\"ar\"}} م"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "runs": [
+     {
+      "text": "السيد/ ",
+      "bold": true
+     },
+     {
+      "text": "{{recipient.name}}",
+      "bold": true
+     },
+     {
+      "text": " المحترم"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "السلام عليكم ورحمة الله وبركاته،"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "{{#paras}}"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "{{@number | digits:\"arabic\"}}- {{.}}"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "{{/paras}}"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "{{?cc}}"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "نسخة إلى: {{cc | join:\"، \"}}"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "{{/cc}}"
+   },
+   {
+    "type": "paragraph",
+    "rtl": true,
+    "text": "{{signatory}}"
+   }
+  ]
+ },
+ "data": {
+  "authority": "وزارة الخدمات العامة",
+  "logo": "assets/chart.png",
+  "ref": 4521,
+  "date": "2026-03-01",
+  "recipient": {
+   "name": "عبدالله بن محمد"
+  },
+  "paras": [
+   "نشير إلى طلبكم المقدم بتاريخ سابق.",
+   "وعليه نفيدكم بالموافقة على الطلب.",
+   "ولكم جزيل الشكر."
+  ],
+  "cc": [
+   "مدير الإدارة",
+   "الأرشيف"
+  ],
+  "signatory": "مدير عام الخدمات"
+ },
+ "blocks": [
+  {
+   "type": "paragraph",
+   "text": "الرقم: ٤٥٢١"
+  },
+  {
+   "type": "paragraph",
+   "text": "التاريخ: 12 رمضان 1447 هـ الموافق 1 مارس 2026 م"
+  },
+  {
+   "type": "paragraph",
+   "text": "السيد/ عبدالله بن محمد المحترم"
+  },
+  {
+   "type": "paragraph",
+   "text": "السلام عليكم ورحمة الله وبركاته،"
+  },
+  {
+   "type": "paragraph",
+   "text": "١- نشير إلى طلبكم المقدم بتاريخ سابق."
+  },
+  {
+   "type": "paragraph",
+   "text": "٢- وعليه نفيدكم بالموافقة على الطلب."
+  },
+  {
+   "type": "paragraph",
+   "text": "٣- ولكم جزيل الشكر."
+  },
+  {
+   "type": "paragraph",
+   "text": "نسخة إلى: مدير الإدارة، الأرشيف"
+  },
+  {
+   "type": "paragraph",
+   "text": "مدير عام الخدمات"
+  }
+ ],
+ "headers": {
+  "default": {
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "وزارة الخدمات العامة"
+    }
+   ]
+  }
+ },
+ "asserts": [
+  {
+   "part": "word/document.xml",
+   "xpath": "count(//w:p[w:pPr/w:bidi])",
+   "min": 9,
+   "about": "every paragraph still right to left"
+  },
+  {
+   "part": "word/document.xml",
+   "xpath": "//w:body/w:sectPr/w:bidi",
+   "about": "right-to-left section kept"
+  },
+  {
+   "part": "word/header*.xml",
+   "xpath": "//wp:inline//pic:pic",
+   "about": "the logo is a picture in the header"
+  },
+  {
+   "part": "word/header*.xml",
+   "xpath": "//wp:inline/wp:extent[@cx>1079000 and @cx<1081500]",
+   "about": "3 cm wide"
+  },
+  {
+   "part": "word/media/*",
+   "xpath": "true()",
+   "about": "the picture is stored in the package",
+   "binary": true
+  },
+  {
+   "part": "word/document.xml",
+   "xpath": "count(//w:r[w:rPr/w:rtl])",
+   "min": 9,
+   "about": "Arabic runs right to left"
+  },
+  {
+   "part": "word/document.xml",
+   "xpath": "not(contains(string(.), '{{'))",
+   "about": "no placeholder left"
+  }
+ ]
+}

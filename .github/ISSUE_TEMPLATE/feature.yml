@@ -1,0 +1,15 @@
+name: Feature request
+description: Something Fetlar should read, write or do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to do?
+      description: The task, not the solution. Attach a sample file if it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you would like it to work

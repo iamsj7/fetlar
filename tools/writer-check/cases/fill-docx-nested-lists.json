@@ -1,0 +1,116 @@
+{
+ "kind": "fill",
+ "target": "docx",
+ "about": "Nested loops: sections with headings and a numbered list in each; numbering continues as Word expects.",
+ "template": {
+  "kind": "docx",
+  "blocks": [
+   {
+    "type": "paragraph",
+    "text": "{{#sections}}"
+   },
+   {
+    "type": "heading",
+    "level": 2,
+    "text": "{{title}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "{{#points}}"
+   },
+   {
+    "type": "list_item",
+    "ordered": true,
+    "level": 0,
+    "text": "{{.}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "{{/points}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "{{/sections}}"
+   }
+  ]
+ },
+ "data": {
+  "sections": [
+   {
+    "title": "Scope",
+    "points": [
+     "one",
+     "two"
+    ]
+   },
+   {
+    "title": "نطاق العمل",
+    "points": [
+     "أول",
+     "ثان",
+     "ثالث"
+    ]
+   },
+   {
+    "title": "Empty",
+    "points": []
+   }
+  ]
+ },
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "Scope"
+  },
+  {
+   "type": "list_item",
+   "level": 0,
+   "ordered": true,
+   "text": "one"
+  },
+  {
+   "type": "list_item",
+   "level": 0,
+   "ordered": true,
+   "text": "two"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "نطاق العمل"
+  },
+  {
+   "type": "list_item",
+   "level": 0,
+   "ordered": true,
+   "text": "أول"
+  },
+  {
+   "type": "list_item",
+   "level": 0,
+   "ordered": true,
+   "text": "ثان"
+  },
+  {
+   "type": "list_item",
+   "level": 0,
+   "ordered": true,
+   "text": "ثالث"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "Empty"
+  }
+ ],
+ "asserts": [
+  {
+   "part": "word/document.xml",
+   "xpath": "count(//w:p[w:pPr/w:numPr])",
+   "min": 5,
+   "max": 5,
+   "about": "five numbered paragraphs"
+  }
+ ]
+}

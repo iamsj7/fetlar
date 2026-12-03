@@ -1,0 +1,195 @@
+{
+ "kind": "fill",
+ "target": "docx",
+ "about": "An invoice: an item table repeated per line, totals, a conditional paid stamp and a note for unpaid ones.",
+ "template": {
+  "kind": "docx",
+  "blocks": [
+   {
+    "type": "heading",
+    "level": 1,
+    "text": "Invoice {{number}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "Customer: {{customer.name}}, {{customer.address.city}}"
+   },
+   {
+    "type": "table",
+    "header_rows": 1,
+    "widths": [
+     3,
+     1,
+     1.5,
+     1.5
+    ],
+    "rows": [
+     [
+      "Item",
+      "Qty",
+      "Price",
+      "Amount"
+     ],
+     [
+      "{{#lines}}{{description}}",
+      "{{qty}}",
+      "{{price | number:\"#,##0.00\"}}",
+      "{{amount | number:\"#,##0.00\"}}{{/lines}}"
+     ]
+    ]
+   },
+   {
+    "type": "paragraph",
+    "text": "Subtotal: {{subtotal | number:\"#,##0.00\"}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "{{?discount}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "Discount: {{discount | number:\"0%\"}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "{{/discount}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "Total due: {{total | number:\"#,##0.00\"}} {{currency}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "{{?paid}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "PAID in full on {{paid_on | date:\"dd/mm/yyyy\"}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "{{else}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "Payment due by {{due | date:\"d mmmm yyyy\"}}"
+   },
+   {
+    "type": "paragraph",
+    "text": "{{/paid}}"
+   }
+  ]
+ },
+ "data": {
+  "number": "INV-2026-0042",
+  "customer": {
+   "name": "Al Noor & Sons",
+   "address": {
+    "city": "Muscat"
+   }
+  },
+  "lines": [
+   {
+    "description": "Consulting <March>",
+    "qty": 10,
+    "price": 150,
+    "amount": 1500
+   },
+   {
+    "description": "قطع غيار",
+    "qty": 3,
+    "price": 1250.5,
+    "amount": 3751.5
+   },
+   {
+    "description": "Support",
+    "qty": 1,
+    "price": 99.99,
+    "amount": 99.99
+   }
+  ],
+  "subtotal": 5351.49,
+  "discount": 0.1,
+  "total": 4816.34,
+  "currency": "OMR",
+  "paid": false,
+  "due": "2026-03-31"
+ },
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "Invoice INV-2026-0042"
+  },
+  {
+   "type": "paragraph",
+   "text": "Customer: Al Noor & Sons, Muscat"
+  },
+  {
+   "type": "table",
+   "rows": [
+    [
+     "Item",
+     "Qty",
+     "Price",
+     "Amount"
+    ],
+    [
+     "Consulting <March>",
+     "10",
+     "150.00",
+     "1,500.00"
+    ],
+    [
+     "قطع غيار",
+     "3",
+     "1,250.50",
+     "3,751.50"
+    ],
+    [
+     "Support",
+     "1",
+     "99.99",
+     "99.99"
+    ]
+   ]
+  },
+  {
+   "type": "paragraph",
+   "text": "Subtotal: 5,351.49"
+  },
+  {
+   "type": "paragraph",
+   "text": "Discount: 10%"
+  },
+  {
+   "type": "paragraph",
+   "text": "Total due: 4,816.34 OMR"
+  },
+  {
+   "type": "paragraph",
+   "text": "Payment due by 31 March 2026"
+  }
+ ],
+ "asserts": [
+  {
+   "part": "word/document.xml",
+   "xpath": "count(//w:tbl//w:tr)",
+   "min": 4,
+   "max": 4,
+   "about": "a row per line plus the header"
+  },
+  {
+   "part": "word/document.xml",
+   "xpath": "count(//w:tr[w:trPr/w:tblHeader])",
+   "min": 1,
+   "max": 1,
+   "about": "the header row stays the only header row"
+  },
+  {
+   "part": "word/document.xml",
+   "xpath": "not(contains(string(.), '{{'))",
+   "about": "no placeholder left"
+  }
+ ]
+}

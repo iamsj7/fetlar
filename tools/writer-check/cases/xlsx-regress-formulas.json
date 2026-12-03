@@ -1,0 +1,140 @@
+{
+ "kind": "xlsx",
+ "about": "Formulas with functions newer than Excel 2007 (they need the _xlfn. prefix or Excel shows #NAME?), text that looks like an _xHHHH_ escape, quotes and markup, an error result and a boolean.",
+ "sheets": [
+  {
+   "name": "Formulas",
+   "rows": [
+    [
+     {
+      "v": 1
+     },
+     {
+      "v": "one"
+     }
+    ],
+    [
+     {
+      "v": 2
+     },
+     {
+      "v": "two"
+     }
+    ],
+    [
+     {
+      "v": 3
+     },
+     {
+      "v": "three"
+     }
+    ],
+    [
+     {
+      "f": "XLOOKUP(2,A1:A3,B1:B3)",
+      "v": "two"
+     }
+    ],
+    [
+     {
+      "f": "TEXTJOIN(\"-\",TRUE,B1:B3)",
+      "v": "one-two-three"
+     }
+    ],
+    [
+     {
+      "f": "IFS(A1>5,\"big\",A1<5,\"small\")",
+      "v": "small"
+     }
+    ],
+    [
+     {
+      "f": "CONCAT(B1,\"+\",B2)",
+      "v": "one+two"
+     }
+    ],
+    [
+     {
+      "f": "MAXIFS(A1:A3,B1:B3,\"<>one\")",
+      "v": 3
+     }
+    ],
+    [
+     {
+      "f": "\"_x0041_\"",
+      "v": "_x0041_"
+     }
+    ],
+    [
+     {
+      "f": "\"say \"\"hi\"\" & <b>\"",
+      "v": "say \"hi\" & <b>"
+     }
+    ],
+    [
+     {
+      "f": "1/0",
+      "v": "#DIV/0!",
+      "t": "error"
+     }
+    ],
+    [
+     {
+      "f": "A1>0",
+      "v": true
+     }
+    ]
+   ]
+  }
+ ],
+ "expect": {
+  "Formulas": [
+   [
+    "1",
+    "one"
+   ],
+   [
+    "2",
+    "two"
+   ],
+   [
+    "3",
+    "three"
+   ],
+   [
+    "two"
+   ],
+   [
+    "one-two-three"
+   ],
+   [
+    "small"
+   ],
+   [
+    "one+two"
+   ],
+   [
+    "3"
+   ],
+   [
+    "_x0041_"
+   ],
+   [
+    "say \"hi\" & <b>"
+   ],
+   [
+    "#DIV/0!"
+   ],
+   [
+    "TRUE"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "Formulas",
+   "xpath": "//s:c[s:f[contains(.,'XLOOKUP')]]/s:v",
+   "about": "XLOOKUP keeps its stored result"
+  }
+ ]
+}

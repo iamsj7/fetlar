@@ -1,0 +1,240 @@
+{
+ "kind": "pptx",
+ "pages": [
+  {
+   "page": 1,
+   "title": null,
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "Example Trading LLC",
+     "rtl": false,
+     "level": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Annual Review 2026",
+     "rtl": false
+    },
+    {
+     "type": "note",
+     "text": "Welcome everyone and introduce the agenda for the review.",
+     "rtl": false
+    }
+   ]
+  },
+  {
+   "page": 2,
+   "title": null,
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "Strategic Priorities",
+     "rtl": false,
+     "level": 1
+    },
+    {
+     "type": "list_item",
+     "text": "Grow regional distribution",
+     "rtl": false,
+     "level": 0,
+     "ordered": false
+    },
+    {
+     "type": "list_item",
+     "text": "Open two new hubs",
+     "rtl": false,
+     "level": 1,
+     "ordered": false
+    },
+    {
+     "type": "list_item",
+     "text": "Expand the cold-chain fleet",
+     "rtl": false,
+     "level": 1,
+     "ordered": false
+    },
+    {
+     "type": "list_item",
+     "text": "Twelve refrigerated trucks",
+     "rtl": false,
+     "level": 2,
+     "ordered": false
+    },
+    {
+     "type": "list_item",
+     "text": "Improve customer service",
+     "rtl": false,
+     "level": 0,
+     "ordered": false
+    },
+    {
+     "type": "list_item",
+     "text": "Response time under 4 hours",
+     "rtl": false,
+     "level": 1,
+     "ordered": false
+    },
+    {
+     "type": "note",
+     "text": "Emphasise the cold-chain investment and the hub timeline.",
+     "rtl": false
+    }
+   ]
+  },
+  {
+   "page": 3,
+   "title": null,
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "Revenue by Region",
+     "rtl": false,
+     "level": 1
+    },
+    {
+     "type": "table",
+     "text": "Region | 2025 | 2026 | Change\nNorth | 4.2M | 4.9M | +16.7%\nSouth | 3.1M | 3.4M | +9.7%\nTotal | 7.3M | 8.3M | +13.7%\nFigures in USD, unaudited |  |  | ",
+     "rtl": false,
+     "rows": [
+      [
+       "Region",
+       "2025",
+       "2026",
+       "Change"
+      ],
+      [
+       "North",
+       "4.2M",
+       "4.9M",
+       "+16.7%"
+      ],
+      [
+       "South",
+       "3.1M",
+       "3.4M",
+       "+9.7%"
+      ],
+      [
+       "Total",
+       "7.3M",
+       "8.3M",
+       "+13.7%"
+      ],
+      [
+       "Figures in USD, unaudited",
+       "",
+       "",
+       ""
+      ]
+     ],
+     "spans": [
+      {
+       "row": 4,
+       "col": 0,
+       "rowspan": 1,
+       "colspan": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "page": 4,
+   "title": null,
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "Operating Model",
+     "rtl": false,
+     "level": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Step 1: Receive orders",
+     "rtl": false
+    },
+    {
+     "type": "paragraph",
+     "text": "Step 2: Pick and pack",
+     "rtl": false
+    },
+    {
+     "type": "paragraph",
+     "text": "Step 3: Dispatch",
+     "rtl": false
+    },
+    {
+     "type": "paragraph",
+     "text": "Step 4: Invoice and follow up",
+     "rtl": false
+    },
+    {
+     "type": "paragraph",
+     "text": "Hub: Warehouse",
+     "rtl": false
+    },
+    {
+     "type": "paragraph",
+     "text": "Hub: Fleet",
+     "rtl": false
+    }
+   ]
+  },
+  {
+   "page": 6,
+   "title": null,
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "الأهداف الاستراتيجية",
+     "rtl": true,
+     "level": 1
+    },
+    {
+     "type": "list_item",
+     "text": "زيادة الحصة السوقية بنسبة ١٥٪",
+     "rtl": true,
+     "level": 0,
+     "ordered": false
+    },
+    {
+     "type": "list_item",
+     "text": "إطلاق ثلاث خدمات رقمية جديدة",
+     "rtl": true,
+     "level": 0,
+     "ordered": false
+    },
+    {
+     "type": "list_item",
+     "text": "تدريب ٢٠٠ موظف بحلول ٢٠٢٧",
+     "rtl": true,
+     "level": 0,
+     "ordered": false
+    },
+    {
+     "type": "note",
+     "text": "التركيز على التحول الرقمي في جميع الفروع.",
+     "rtl": true
+    }
+   ]
+  },
+  {
+   "page": 7,
+   "title": null,
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "Targets Snapshot",
+     "rtl": false,
+     "level": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Figure: target board photographed in March",
+     "rtl": false
+    }
+   ]
+  }
+ ]
+}

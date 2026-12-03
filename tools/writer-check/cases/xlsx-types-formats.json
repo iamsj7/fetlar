@@ -1,0 +1,145 @@
+{
+  "kind": "xlsx",
+  "about": "Numbers, dates, percentages, booleans, text and a formula with the formats Excel shows.",
+  "sheets": [
+    {
+      "name": "Data",
+      "cols": [
+        {
+          "width": 18
+        },
+        {
+          "width": 14
+        }
+      ],
+      "rows": [
+        [
+          {
+            "v": "Item"
+          },
+          {
+            "v": "Amount"
+          },
+          {
+            "v": "Date"
+          },
+          {
+            "v": "Share"
+          },
+          {
+            "v": "Paid"
+          }
+        ],
+        [
+          {
+            "v": "Rent"
+          },
+          {
+            "v": 1250,
+            "fmt": "#,##0.00"
+          },
+          {
+            "v": "2026-03-01",
+            "t": "date",
+            "fmt": "dd/mm/yyyy"
+          },
+          {
+            "v": 0.15,
+            "fmt": "0%"
+          },
+          {
+            "v": true
+          }
+        ],
+        [
+          {
+            "v": "Power"
+          },
+          {
+            "v": 87.5,
+            "fmt": "#,##0.00"
+          },
+          {
+            "v": "2026-03-15",
+            "t": "date",
+            "fmt": "dd/mm/yyyy"
+          },
+          {
+            "v": 0.025,
+            "fmt": "0.0%"
+          },
+          {
+            "v": false
+          }
+        ],
+        [
+          {
+            "v": "Total"
+          },
+          {
+            "f": "SUM(B2:B3)",
+            "v": 1337.5,
+            "fmt": "#,##0.00"
+          }
+        ]
+      ]
+    }
+  ],
+  "expect": {
+    "Data": [
+      [
+        "Item",
+        "Amount",
+        "Date",
+        "Share",
+        "Paid"
+      ],
+      [
+        "Rent",
+        "1,250.00",
+        "01/03/2026",
+        "15%",
+        "TRUE"
+      ],
+      [
+        "Power",
+        "87.50",
+        "15/03/2026",
+        "2.5%",
+        "FALSE"
+      ],
+      [
+        "Total",
+        "1,337.50"
+      ]
+    ]
+  },
+  "asserts": [
+    {
+      "part": "xl/styles.xml",
+      "xpath": "//s:numFmt[@formatCode='#,##0.00'] | //s:cellXfs/s:xf[@numFmtId='4']",
+      "about": "number format #,##0.00 (custom, or Excel's built-in format 4)"
+    },
+    {
+      "part": "xl/styles.xml",
+      "xpath": "//s:numFmt[@formatCode='dd/mm/yyyy']",
+      "about": "date format"
+    },
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:c[@t='b']",
+      "min": 2,
+      "about": "booleans stored as booleans"
+    },
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:c/s:f[.='SUM(B2:B3)']",
+      "about": "formula"
+    },
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:c[s:f]/s:v",
+      "about": "formula stores its result, so readers and previews show it"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "kind": "docx",
+  "about": "More character formatting: underline styles with color, double strike, all caps, hidden text, character spacing, shading, complex-script size and font, a language tag, and a bold Arabic run (bold needs the complex-script variant).",
+  "blocks": [
+    {"type": "paragraph", "runs": [
+      {"text": "double ", "underline": "double"}, {"text": "wavy ", "underline": "wave", "underline_color": "FF0000"},
+      {"text": "dotted ", "underline": "dotted"}, {"text": "dstrike ", "double_strike": true},
+      {"text": "caps ", "all_caps": true}, {"text": "spaced ", "spacing": 3},
+      {"text": "shaded ", "shading": "FFFF99"}, {"text": "secret ", "hidden": true}, {"text": "visible"}
+    ], "read_as": "double wavy dotted dstrike caps spaced shaded visible"},
+    {"type": "paragraph", "runs": [
+      {"text": "نص عريض", "bold": true, "rtl": true, "size": 16, "cs_font": "Traditional Arabic"},
+      {"text": " ونص مائل", "italic": true, "rtl": true, "lang": "ar-OM"},
+      {"text": " and English", "lang": "en-GB"}
+    ], "rtl": true}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:u[@w:val='double']", "about": "double underline"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:u[@w:val='wave' and @w:color='FF0000']", "about": "colored wavy underline"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:dstrike", "about": "double strikethrough"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:caps", "about": "all caps"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:vanish", "about": "hidden text"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:spacing[@w:val='60']", "about": "3 pt character spacing"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:shd[@w:fill='FFFF99']", "about": "run shading"},
+    {"part": "word/document.xml", "xpath": "//w:rPr[w:b and w:bCs and w:rtl]", "about": "bold in both the Latin and complex-script variants"},
+    {"part": "word/document.xml", "xpath": "//w:rPr[w:sz[@w:val='32'] and w:szCs[@w:val='32']]", "about": "size in both variants"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:rFonts[@w:cs='Traditional Arabic']", "about": "complex-script font"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:lang[@w:bidi='ar-OM']", "about": "Arabic (Oman) language of a run"},
+    {"part": "word/document.xml", "xpath": "//w:rPr/w:lang[@w:val='en-GB']", "about": "English (UK) language of a run"}
+  ]
+}

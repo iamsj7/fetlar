@@ -1,0 +1,751 @@
+//! PowerPoint (PPTX): visible slides; shapes in reading order by position; titles, bullets, tables, charts,
+//! SmartArt, speaker notes, and text drawn on the slide layout or master (once per document).
+
+use crate::chart::{chart, smartart};
+use crate::error::{too_large, Result};
+use crate::images::Images;
+use crate::lists::fmt_num;
+use crate::model::{table_with_spans, Block, Kind, Page, Seg, Span};
+use crate::pkg::{parse_xml, Package, Rels, A, A14, C, DGM, MC, P, R};
+use crate::util::{has_text, int_or, rtl_text, rtl_text_of, safe_url};
+use crate::xml::{
+    attr, child, children, find_desc, is, iter, join_text, kids, math_text, path, text, Node,
+};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
+
+const MAX_GROUP_DEPTH: usize = 256;
+
+fn autonum(t: &str) -> (&'static str, &'static str) {
+    match t {
+        "arabicPeriod" => ("decimal", "{}."),
+        "arabicParenR" => ("decimal", "{})"),
+        "arabicParenBoth" => ("decimal", "({})"),
+        "arabicPlain" => ("decimal", "{}"),
+        "alphaLcPeriod" => ("lowerletter", "{}."),
+        "alphaUcPeriod" => ("upperletter", "{}."),
+        "alphaLcParenR" => ("lowerletter", "{})"),
+        "alphaUcParenR" => ("upperletter", "{})"),
+        "alphaLcParenBoth" => ("lowerletter", "({})"),
+        "alphaUcParenBoth" => ("upperletter", "({})"),
+        "romanLcPeriod" => ("lowerroman", "{}."),
+        "romanUcPeriod" => ("upperroman", "{}."),
+        "romanLcParenR" => ("lowerroman", "{})"),
+        "romanUcParenR" => ("upperroman", "{})"),
+        "arabicDbPeriod" => ("decimal", "{}."),
+        "arabic1Minus" => ("decimal", "{}-"),
+        "arabic2Minus" => ("decimal", "{}-"),
+        "hindiAlphaPeriod" => ("arabicalpha", "{}."),
+        "hindiNumPeriod" => ("hindinumbers", "{}."),
+        "hindiNumParenR" => ("hindinumbers", "{})"),
+        _ => ("decimal", "{}."),
+    }
+}
+
+/// Group transform: (off x, off y, ext cx, ext cy, child off x, child off y, child ext cx, child ext cy).
+type Xf = [f64; 8];
+
+fn apply(chain: &[Xf], x: f64, y: f64) -> (f64, f64) {
+    // Innermost group first, like nested function application.
+    let (mut x, mut y) = (x, y);
+    for g in chain.iter().rev() {
+        let [ox, oy, ex, ey, cx, cy, cex, cey] = *g;
+        x = ox + (x - cx) * ex / cex;
+        y = oy + (y - cy) * ey / cey;
+    }
+    (x, y)
+}
+
+struct Item {
+    y: f64,
+    x: f64,
+    title: bool,
+    blocks: Vec<Block>,
+}
+
+/// A layout's or master's placeholders: type, index and position, shared between slides.
+type Placeholders = Rc<Vec<(String, Option<String>, (i64, i64))>>;
+
+pub struct Pptx<'p> {
+    pkg: &'p Package,
+    main: String,
+    images: &'p mut Images,
+    ph_cache: HashMap<String, Placeholders>,
+    static_seen: HashSet<String>,
+    notes: bool,
+    slide_numbers: bool,
+    hidden: bool,
+    marks: bool,
+}
+
+impl<'p> Pptx<'p> {
+    pub fn new(
+        pkg: &'p Package,
+        main: &str,
+        images: &'p mut Images,
+        opts: &crate::Options,
+    ) -> Pptx<'p> {
+        Pptx {
+            pkg,
+            main: main.to_string(),
+            images,
+            ph_cache: HashMap::new(),
+            static_seen: HashSet::new(),
+            notes: opts.notes,
+            slide_numbers: opts.slide_numbers,
+            hidden: opts.hidden,
+            marks: opts.marks,
+        }
+    }
+
+    /// [(type, idx, (x, y))] of a layout or master's placeholders.
+    fn placeholders(&mut self, part: Option<&str>) -> Placeholders {
+        let Some(part) = part else {
+            return Rc::new(Vec::new());
+        };
+        if let Some(c) = self.ph_cache.get(part) {
+            return c.clone();
+        }
+        let mut out = Vec::new();
+        if self.pkg.has(part) {
+            if let Ok(src) = self.pkg.text(part) {
+                if let Ok(doc) = parse_xml(&src) {
+                    for sp in iter(doc.root(), P, "sp") {
+                        let ph = path(sp, &[(P, "nvSpPr"), (P, "nvPr"), (P, "ph")]);
+                        let off = path(sp, &[(P, "spPr"), (A, "xfrm"), (A, "off")]);
+                        if let (Some(ph), Some(off)) = (ph, off) {
+                            out.push((
+                                ph.attribute("type")
+                                    .filter(|t| !t.is_empty())
+                                    .unwrap_or("body")
+                                    .to_string(),
+                                ph.attribute("idx").map(str::to_string),
+                                (int_or(off.attribute("x"), 0), int_or(off.attribute("y"), 0)),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        let out = Rc::new(out);
+        self.ph_cache.insert(part.to_string(), out.clone());
+        out
+    }
+
+    fn ph_pos(
+        &mut self,
+        ph_type: &str,
+        idx: Option<&str>,
+        layout: Option<&str>,
+        master: Option<&str>,
+    ) -> Option<(i64, i64)> {
+        for src in [self.placeholders(layout), self.placeholders(master)] {
+            if let Some(idx) = idx {
+                if let Some((_, _, pos)) = src.iter().find(|(_, i, _)| i.as_deref() == Some(idx)) {
+                    return Some(*pos);
+                }
+            }
+            let is_title = |t: &str| t == "ctrTitle" || t == "title";
+            if let Some((_, _, pos)) = src
+                .iter()
+                .find(|(t, _, _)| t == ph_type || (is_title(ph_type) && is_title(t)))
+            {
+                return Some(*pos);
+            }
+        }
+        None
+    }
+
+    fn paras(
+        &self,
+        txbody: Node,
+        rels: &Rels,
+        ph_type: Option<&str>,
+        is_txbox: bool,
+    ) -> Vec<Block> {
+        let mut out = Vec::new();
+        let mut counters: BTreeMap<i64, i64> = BTreeMap::new();
+        for p in iter(txbody, A, "p") {
+            if self.pkg.over_time() {
+                break;
+            }
+            let ppr = child(p, A, "pPr");
+            let lvl = ppr.map(|e| int_or(e.attribute("lvl"), 0)).unwrap_or(0);
+            let mut rtl = ppr.and_then(|e| e.attribute("rtl")).map(|v| v == "1");
+            let mut segs: Vec<Seg> = Vec::new();
+            let mut math_at: Vec<usize> = Vec::new();
+            for r in kids(p) {
+                if is(r, A, "r") || is(r, A, "fld") {
+                    let t = child(r, A, "t").map(text).unwrap_or("");
+                    let mut link = None;
+                    if let Some(h) = child(r, A, "rPr").and_then(|rpr| child(rpr, A, "hlinkClick"))
+                    {
+                        if let Some(rel) = attr(h, R, "id")
+                            .filter(|s| !s.is_empty())
+                            .and_then(|rid| rels.get(rid))
+                        {
+                            if rel.external {
+                                link = safe_url(&rel.target);
+                            }
+                        }
+                    }
+                    segs.push((t.to_string(), link));
+                } else if is(r, A, "br") {
+                    segs.push(("\n".into(), None));
+                } else if is(r, A14, "m") {
+                    // An equation in the text (Office Math): its runs as a reader sees them.
+                    let eq = if self.marks {
+                        crate::math::linear(r)
+                    } else {
+                        math_text(r)
+                    };
+                    segs.push((eq, None));
+                    math_at.push(segs.len() - 1);
+                }
+            }
+            // An equation is set apart from the words around it on the slide; keep that space in the text.
+            for &i in &math_at {
+                let joins = |a: Option<char>, b: Option<char>| {
+                    a.is_some_and(|c| c.is_alphanumeric())
+                        && b.is_some_and(|c| !crate::util::is_space(c))
+                };
+                let first = |j: usize| segs.get(j).and_then(|s| s.0.chars().next());
+                let last = |j: usize| segs.get(j).and_then(|s| s.0.chars().last());
+                let before = i.checked_sub(1).is_some_and(|p| joins(last(p), first(i)));
+                let Some(seg) = segs.get(i) else { continue };
+                let mut text = seg.0.clone();
+                if before {
+                    text.insert(0, ' ');
+                }
+                if joins(first(i + 1), text.chars().last()) {
+                    text.push(' ');
+                }
+                if let Some(seg) = segs.get_mut(i) {
+                    seg.0 = text;
+                }
+            }
+            let txt: String = segs.iter().map(|(t, _)| t.as_str()).collect();
+            if !has_text(&txt) {
+                continue;
+            }
+            if rtl.is_none() {
+                rtl = Some(rtl_text(&txt));
+            }
+            if matches!(ph_type, Some("title" | "ctrTitle")) {
+                out.push(Block::from_segs(Kind::Heading, segs, rtl).with_level(1));
+                continue;
+            }
+            let bu_none = ppr.is_some_and(|e| child(e, A, "buNone").is_some());
+            let bu_char = ppr.is_some_and(|e| child(e, A, "buChar").is_some());
+            let auto = ppr.and_then(|e| child(e, A, "buAutoNum"));
+            let bulleted = !bu_none
+                && (bu_char
+                    || auto.is_some()
+                    || (matches!(ph_type, Some("body" | "obj")) && !is_txbox));
+            if let Some(auto) = auto {
+                let (fmt, pattern) = autonum(
+                    auto.attribute("type")
+                        .filter(|t| !t.is_empty())
+                        .unwrap_or("arabicPeriod"),
+                );
+                counters.retain(|k, _| *k <= lvl);
+                let start = int_or(auto.attribute("startAt"), 1);
+                let n = counters
+                    .get(&lvl)
+                    .copied()
+                    .unwrap_or(start.saturating_sub(1))
+                    .saturating_add(1);
+                counters.insert(lvl, n);
+                let label = pattern.replacen("{}", &fmt_num(n, fmt), 1);
+                out.push(Block::from_segs(Kind::ListItem, segs, rtl).list(lvl, true, Some(label)));
+            } else if bulleted {
+                out.push(Block::from_segs(Kind::ListItem, segs, rtl).list(lvl, false, None));
+            } else {
+                out.push(Block::from_segs(Kind::Paragraph, segs, rtl));
+            }
+        }
+        out
+    }
+
+    fn graphic(&self, gf: Node, rels: &Rels) -> Vec<Block> {
+        let Some(gd) = path(gf, &[(A, "graphic"), (A, "graphicData")]) else {
+            return Vec::new();
+        };
+        if let Some(tbl) = child(gd, A, "tbl") {
+            let mut rows = Vec::new();
+            let mut spans = Vec::new();
+            for tr in iter(tbl, A, "tr") {
+                if self.pkg.over_time() {
+                    break;
+                }
+                let mut row = Vec::new();
+                for tc in children(tr, A, "tc") {
+                    if tc.attribute("hMerge") == Some("1") || tc.attribute("vMerge") == Some("1") {
+                        row.push(String::new());
+                        continue;
+                    }
+                    let count = |name: &str| {
+                        tc.attribute(name)
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                            .unwrap_or(1)
+                            .clamp(1, 1000)
+                    };
+                    let (colspan, rowspan) = (count("gridSpan"), count("rowSpan"));
+                    if colspan * rowspan > 1 {
+                        spans.push(Span {
+                            row: rows.len(),
+                            col: row.len(),
+                            rowspan,
+                            colspan,
+                        });
+                    }
+                    let mut paras = Vec::new();
+                    if let Some(tb) = child(tc, A, "txBody") {
+                        for p in iter(tb, A, "p") {
+                            let s = cell_para_text(p);
+                            if has_text(&s) {
+                                paras.push(s);
+                            }
+                        }
+                    }
+                    row.push(paras.join("\n"));
+                }
+                rows.push(row);
+            }
+            let rtl = child(tbl, A, "tblPr")
+                .and_then(|p| p.attribute("rtl"))
+                .filter(|v| !v.is_empty())
+                .map(|v| v == "1");
+            return table_with_spans(rows, spans, rtl, 1).into_iter().collect();
+        }
+        if let Some(c) = child(gd, C, "chart") {
+            return attr(c, R, "id")
+                .and_then(|rid| rels.get(rid))
+                .and_then(|rel| chart(self.pkg, &rel.target).ok().flatten())
+                .into_iter()
+                .collect();
+        }
+        if let Some(ri) = child(gd, DGM, "relIds") {
+            return attr(ri, R, "dm")
+                .and_then(|rid| rels.get(rid))
+                .and_then(|rel| smartart(self.pkg, &rel.target).ok())
+                .unwrap_or_default();
+        }
+        Vec::new()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shapes(
+        &mut self,
+        tree: Node,
+        xf: &mut Vec<Xf>,
+        rels: &Rels,
+        layout: Option<&str>,
+        master: Option<&str>,
+        items: &mut Vec<Item>,
+        depth: usize,
+    ) {
+        if depth >= MAX_GROUP_DEPTH {
+            return; // groups nested deeper than any real slide: not followed
+        }
+        for sh in kids(tree) {
+            if self.pkg.over_time() {
+                break;
+            }
+            if is(sh, MC, "AlternateContent") {
+                if let Some(choice) = child(sh, MC, "Choice") {
+                    self.shapes(choice, xf, rels, layout, master, items, depth + 1);
+                }
+                continue;
+            }
+            if is(sh, P, "grpSp") {
+                let mut pushed = false;
+                if let Some(g) = path(sh, &[(P, "grpSpPr"), (A, "xfrm")]) {
+                    let (off, ext, choff, chext) = (
+                        child(g, A, "off"),
+                        child(g, A, "ext"),
+                        child(g, A, "chOff"),
+                        child(g, A, "chExt"),
+                    );
+                    if let (Some(off), Some(ext), Some(choff), Some(chext)) =
+                        (off, ext, choff, chext)
+                    {
+                        let nz = |v: i64| if v == 0 { 1 } else { v };
+                        xf.push([
+                            int_or(off.attribute("x"), 0) as f64,
+                            int_or(off.attribute("y"), 0) as f64,
+                            int_or(ext.attribute("cx"), 1) as f64,
+                            int_or(ext.attribute("cy"), 1) as f64,
+                            int_or(choff.attribute("x"), 0) as f64,
+                            int_or(choff.attribute("y"), 0) as f64,
+                            nz(int_or(chext.attribute("cx"), 1)) as f64,
+                            nz(int_or(chext.attribute("cy"), 1)) as f64,
+                        ]);
+                        pushed = true;
+                    }
+                }
+                self.shapes(sh, xf, rels, layout, master, items, depth + 1);
+                if pushed {
+                    xf.pop();
+                }
+                continue;
+            }
+            let is_sp = is(sh, P, "sp");
+            let is_gf = is(sh, P, "graphicFrame");
+            let is_pic = is(sh, P, "pic");
+            if !(is_sp || is_gf || is_pic) {
+                continue;
+            }
+            let nv = path(sh, &[(P, "nvSpPr"), (P, "nvPr")])
+                .or_else(|| path(sh, &[(P, "nvGraphicFramePr"), (P, "nvPr")]))
+                .or_else(|| path(sh, &[(P, "nvPicPr"), (P, "nvPr")]));
+            let ph = nv.and_then(|n| child(n, P, "ph"));
+            let ph_type: Option<String> = ph.map(|p| {
+                p.attribute("type")
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or("body")
+                    .to_string()
+            });
+            // Slide numbers and dates are page furniture; slide numbers are kept with `--slide-numbers`.
+            let furniture = match ph_type.as_deref() {
+                Some("sldNum") => !self.slide_numbers,
+                Some("dt") => true,
+                _ => false,
+            };
+            if furniture {
+                continue;
+            }
+            let xfrm = if is_gf {
+                child(sh, P, "xfrm")
+            } else {
+                path(sh, &[(P, "spPr"), (A, "xfrm")])
+            };
+            let off = xfrm.and_then(|x| child(x, A, "off"));
+            let pos = if let Some(off) = off {
+                (int_or(off.attribute("x"), 0), int_or(off.attribute("y"), 0))
+            } else if let Some(ph) = ph {
+                self.ph_pos(
+                    ph_type.as_deref().unwrap_or("body"),
+                    ph.attribute("idx"),
+                    layout,
+                    master,
+                )
+                .unwrap_or((0, 0))
+            } else {
+                (0, 0)
+            };
+            let (x, y) = apply(xf, pos.0 as f64, pos.1 as f64);
+            let blocks = if is_sp {
+                let is_txbox = path(sh, &[(P, "nvSpPr"), (P, "cNvSpPr")])
+                    .is_some_and(|c| c.attribute("txBox") == Some("1"));
+                match child(sh, P, "txBody") {
+                    Some(tb) => self.paras(tb, rels, ph_type.as_deref(), is_txbox),
+                    None => Vec::new(),
+                }
+            } else if is_gf {
+                self.graphic(sh, rels)
+            } else {
+                let rid = find_desc(sh, A, "blip")
+                    .and_then(|b| attr(b, R, "embed"))
+                    .filter(|r| !r.is_empty());
+                let alt =
+                    path(sh, &[(P, "nvPicPr"), (P, "cNvPr")]).and_then(|c| c.attribute("descr"));
+                rid.and_then(|rid| self.images.block_alt(self.pkg, rels, rid, alt))
+                    .into_iter()
+                    .collect()
+            };
+            if !blocks.is_empty() {
+                items.push(Item {
+                    y,
+                    x,
+                    title: matches!(ph_type.as_deref(), Some("title" | "ctrTitle")),
+                    blocks,
+                });
+            }
+        }
+    }
+
+    /// The slide number as the slide shows it when it has no slide-number box of its own: from text boxes
+    /// on the layout or master that hold a number field (shown on every slide), and from the layout's or
+    /// master's slide-number placeholder when the header and footer settings (`<p:hf>`) switch it on.
+    fn inherited_slide_number(
+        &self,
+        sld: Node,
+        own: bool,
+        layout: Option<&str>,
+        master: Option<&str>,
+        number: i64,
+    ) -> Result<Vec<Block>> {
+        let mut docs = Vec::new();
+        for src in [layout, master].into_iter().flatten() {
+            if self.pkg.has(src) {
+                docs.push(self.pkg.text(src)?);
+            }
+        }
+        let parsed = docs
+            .iter()
+            .map(|x| parse_xml(x))
+            .collect::<Result<Vec<_>>>()?;
+        let roots: Vec<Node> = parsed.iter().map(|d| d.root_element()).collect();
+        let hides_master = |n: Node| matches!(n.attribute("showMasterSp"), Some("0" | "false"));
+        let mut out = Vec::new();
+        for (k, root) in roots.iter().enumerate() {
+            // The master's shapes are hidden on slides or layouts that say so.
+            if k > 0 && (hides_master(sld) || roots.first().is_some_and(|l| hides_master(*l))) {
+                continue;
+            }
+            for sp in boxes(*root) {
+                let is_ph = path(sp, &[(P, "nvSpPr"), (P, "nvPr"), (P, "ph")]).is_some();
+                if !is_ph && has_number_field(sp) {
+                    if let Some(tb) = child(sp, P, "txBody") {
+                        out.push(Block::text(
+                            Kind::Paragraph,
+                            number_text(tb, Some(number)),
+                            None,
+                        ));
+                    }
+                }
+            }
+        }
+        if own {
+            return Ok(out);
+        }
+        let hf = roots.iter().find_map(|r| child(*r, P, "hf"));
+        if !hf.is_some_and(|hf| !matches!(hf.attribute("sldNum"), Some("0" | "false"))) {
+            return Ok(out);
+        }
+        let shape = roots.iter().find_map(|r| {
+            boxes(*r).find(|&sp| {
+                path(sp, &[(P, "nvSpPr"), (P, "nvPr"), (P, "ph")])
+                    .is_some_and(|ph| ph.attribute("type") == Some("sldNum"))
+            })
+        });
+        if let Some(tb) = shape.and_then(|sp| child(sp, P, "txBody")) {
+            out.push(Block::text(
+                Kind::Paragraph,
+                number_text(tb, Some(number)),
+                None,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// `pres` is the parsed main part.
+    pub fn pages(mut self, pres: &roxmltree::Document) -> Result<Vec<Page>> {
+        let main = self.main.clone();
+        let root = pres.root_element();
+        let rels = self.pkg.rels(&main)?;
+        let slide_h = child(root, P, "sldSz")
+            .map(|s| int_or(s.attribute("cy"), 6858000))
+            .unwrap_or(6858000) as f64;
+        let first_number = int_or(root.attribute("firstSlideNum"), 1);
+        let slides: Vec<String> = child(root, P, "sldIdLst")
+            .map(|ids| {
+                kids(ids)
+                    .filter_map(|s| {
+                        attr(s, R, "id")
+                            .and_then(|rid| rels.get(rid))
+                            .map(|r| r.target.clone())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if slides.len() as u64 > self.pkg.limits.max_pages {
+            return Err(too_large(format!(
+                "Presentation has {} slides; limit is {}",
+                slides.len(),
+                self.pkg.limits.max_pages
+            )));
+        }
+        let mut pages = Vec::new();
+        for (n, part) in slides.iter().enumerate() {
+            self.pkg.check_time()?;
+            if !self.pkg.has(part) {
+                continue;
+            }
+            let ssrc = self.pkg.text(part)?;
+            let sld = parse_xml(&ssrc)?;
+            if !self.hidden && matches!(sld.root_element().attribute("show"), Some("0" | "false")) {
+                continue; // hidden slide
+            }
+            let srels = self.pkg.rels(part)?;
+            let layout = self.pkg.rel_of_type(part, "slideLayout")?;
+            let master = match &layout {
+                Some(l) => self.pkg.rel_of_type(l, "slideMaster")?,
+                None => None,
+            };
+            let mut items: Vec<Item> = Vec::new();
+            if let Some(tree) = path(sld.root_element(), &[(P, "cSld"), (P, "spTree")]) {
+                self.shapes(
+                    tree,
+                    &mut Vec::new(),
+                    &srels,
+                    layout.as_deref(),
+                    master.as_deref(),
+                    &mut items,
+                    0,
+                );
+            }
+            // Reading order: title first; then rows (shapes whose tops are close), each row left to right
+            // (right to left on a right-to-left slide).
+            let rtl_slide = rtl_text_of(
+                items
+                    .iter()
+                    .flat_map(|it| it.blocks.iter().map(|b| b.text.as_str())),
+            );
+            let (mut titles, mut rest): (Vec<Item>, Vec<Item>) =
+                items.into_iter().partition(|it| it.title);
+            rest.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+            let tol = slide_h * 0.04;
+            let mut rows: Vec<Vec<Item>> = Vec::new();
+            let mut cur: Vec<Item> = Vec::new();
+            let mut top: Option<f64> = None;
+            for it in rest {
+                if top.is_none_or(|t| it.y - t > tol) {
+                    if !cur.is_empty() {
+                        rows.push(std::mem::take(&mut cur));
+                    }
+                    top = Some(it.y);
+                }
+                cur.push(it);
+            }
+            if !cur.is_empty() {
+                rows.push(cur);
+            }
+            titles.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+            let mut ordered = titles;
+            for mut row in rows {
+                if rtl_slide {
+                    row.sort_by(|a, b| b.x.total_cmp(&a.x));
+                } else {
+                    row.sort_by(|a, b| a.x.total_cmp(&b.x));
+                }
+                ordered.extend(row);
+            }
+            let mut blocks: Vec<Block> = ordered.into_iter().flat_map(|it| it.blocks).collect();
+            for src in [&layout, &master].into_iter().flatten() {
+                // Text boxes drawn on the layout/master show on every slide: emit them once.
+                if self.static_seen.contains(src) || !self.pkg.has(src) {
+                    continue;
+                }
+                self.static_seen.insert(src.clone());
+                let lsrc = self.pkg.text(src)?;
+                let ldoc = parse_xml(&lsrc)?;
+                let lrels = self.pkg.rels(src)?;
+                if let Some(stree) = path(ldoc.root_element(), &[(P, "cSld"), (P, "spTree")]) {
+                    for sp in iter(stree, P, "sp") {
+                        if path(sp, &[(P, "nvSpPr"), (P, "nvPr"), (P, "ph")]).is_some() {
+                            continue; // placeholders hold prompt text ("Click to edit..."), never shown as is
+                        }
+                        if has_number_field(sp) {
+                            // A slide number: shown per slide with --slide-numbers; otherwise the box's other
+                            // words once, without the field ("‹#›").
+                            if !self.slide_numbers {
+                                if let Some(t) =
+                                    child(sp, P, "txBody").map(|tb| number_text(tb, None))
+                                {
+                                    if !t.is_empty() {
+                                        blocks.push(Block::text(Kind::Paragraph, t, None));
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        if let Some(tb) = child(sp, P, "txBody") {
+                            blocks.extend(self.paras(tb, &lrels, None, true));
+                        }
+                    }
+                }
+            }
+            if self.slide_numbers {
+                let own = iter(sld.root_element(), P, "ph")
+                    .any(|ph| ph.attribute("type") == Some("sldNum"));
+                let number = first_number.saturating_add(n as i64);
+                blocks.extend(self.inherited_slide_number(
+                    sld.root_element(),
+                    own,
+                    layout.as_deref(),
+                    master.as_deref(),
+                    number,
+                )?);
+            }
+            let notes_part = if self.notes {
+                self.pkg.rel_of_type(part, "notesSlide")?
+            } else {
+                None
+            };
+            if let Some(notes) = notes_part {
+                if self.pkg.has(&notes) {
+                    let nsrc = self.pkg.text(&notes)?;
+                    let ndoc = parse_xml(&nsrc)?;
+                    let empty = Rels::default();
+                    for sp in iter(ndoc.root(), P, "sp") {
+                        let ph = path(sp, &[(P, "nvSpPr"), (P, "nvPr"), (P, "ph")]);
+                        if ph.and_then(|p| p.attribute("type")) != Some("body") {
+                            continue;
+                        }
+                        if let Some(tb) = child(sp, P, "txBody") {
+                            for mut b in self.paras(tb, &empty, None, true) {
+                                b.kind = Kind::Note;
+                                blocks.push(b);
+                            }
+                        }
+                    }
+                }
+            }
+            pages.push(Page {
+                number: n + 1,
+                title: None,
+                blocks,
+            });
+        }
+        Ok(pages)
+    }
+}
+
+/// A table cell paragraph's text: its runs, with equations read as text.
+fn cell_para_text(p: Node) -> String {
+    let mut s = String::new();
+    for r in kids(p) {
+        if is(r, A14, "m") {
+            s.push_str(&math_text(r));
+        } else {
+            s.push_str(&join_text(r, A, "t"));
+        }
+    }
+    s
+}
+
+/// Shapes in a slide, layout or master's shape tree.
+fn boxes<'a, 'i: 'a>(root: Node<'a, 'i>) -> impl Iterator<Item = Node<'a, 'i>> + 'a {
+    path(root, &[(P, "cSld"), (P, "spTree")])
+        .into_iter()
+        .flat_map(|tree| iter(tree, P, "sp"))
+}
+
+/// Whether a shape's text holds a slide-number field.
+fn has_number_field(sp: Node) -> bool {
+    iter(sp, A, "fld").any(|f| f.attribute("type") == Some("slidenum"))
+}
+
+/// A text body's text with its slide-number fields filled in (`None`: left out).
+fn number_text(tb: Node, number: Option<i64>) -> String {
+    let mut s = String::new();
+    for p in iter(tb, A, "p") {
+        for r in kids(p) {
+            if is(r, A, "fld") && r.attribute("type") == Some("slidenum") {
+                if let Some(n) = number {
+                    s.push_str(&n.to_string());
+                }
+            } else if is(r, A, "r") || is(r, A, "fld") {
+                s.push_str(&join_text(r, A, "t"));
+            }
+        }
+        s.push(' ');
+    }
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    match number {
+        Some(n) if s.is_empty() => n.to_string(),
+        _ => s,
+    }
+}

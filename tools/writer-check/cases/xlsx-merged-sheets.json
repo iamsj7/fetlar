@@ -1,0 +1,128 @@
+{
+  "kind": "xlsx",
+  "about": "Several sheets, a merged title, column widths and a frozen header row.",
+  "sheets": [
+    {
+      "name": "Summary",
+      "merges": [
+        "A1:C1"
+      ],
+      "freeze": [
+        1,
+        0
+      ],
+      "cols": [
+        {
+          "width": 20
+        },
+        {
+          "width": 12
+        },
+        {
+          "width": 12
+        }
+      ],
+      "rows": [
+        [
+          {
+            "v": "Quarterly report"
+          }
+        ],
+        [
+          {
+            "v": "Region"
+          },
+          {
+            "v": "Q1"
+          },
+          {
+            "v": "Q2"
+          }
+        ],
+        [
+          {
+            "v": "North"
+          },
+          {
+            "v": 10
+          },
+          {
+            "v": 12
+          }
+        ],
+        [
+          {
+            "v": "South"
+          },
+          {
+            "v": 7
+          },
+          {
+            "v": 9
+          }
+        ]
+      ]
+    },
+    {
+      "name": "Notes",
+      "rows": [
+        [
+          {
+            "v": "Prepared for review"
+          }
+        ]
+      ]
+    }
+  ],
+  "expect": {
+    "Summary": [
+      [
+        "Quarterly report"
+      ],
+      [
+        "Region",
+        "Q1",
+        "Q2"
+      ],
+      [
+        "North",
+        "10",
+        "12"
+      ],
+      [
+        "South",
+        "7",
+        "9"
+      ]
+    ],
+    "Notes": [
+      [
+        "Prepared for review"
+      ]
+    ]
+  },
+  "asserts": [
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:mergeCell[@ref='A1:C1']",
+      "about": "merged title"
+    },
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:pane[@state='frozen' and @ySplit='1']",
+      "about": "frozen header row"
+    },
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:col[@customWidth='1' or @customWidth='true']",
+      "about": "column widths"
+    },
+    {
+      "part": "xl/workbook.xml",
+      "xpath": "count(//s:sheet)",
+      "min": 2,
+      "max": 2,
+      "about": "two sheets"
+    }
+  ]
+}

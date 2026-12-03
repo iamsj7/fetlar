@@ -1,0 +1,157 @@
+{
+ "kind": "docx",
+ "pages": [
+  {
+   "page": 1,
+   "title": null,
+   "blocks": [
+    {
+     "type": "header",
+     "text": "Ministry of Example - Licensing Department",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Ministry of Example",
+     "rtl": false,
+     "level": 1,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Application for Trade License Renewal",
+     "rtl": false,
+     "level": 1,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "طلب تجديد رخصة تجارية",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Section A - Applicant",
+     "rtl": false,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Applicant: Example Trading LLC",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Trade name: Example Trading",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "License number: TL-55210\tIssue date: 15/01/2026",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Activity type: General Trading",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "☒ Renewal ☐ New application",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Section B - Details",
+     "rtl": false,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "table",
+     "text": "Field | الحقل | Value\nCompany name | اسم الشركة | Example Trading LLC\nCommercial register | السجل التجاري | CR-778812\nContact email | البريد الإلكتروني | licensing@example.com\nEmployees | عدد الموظفين | 48",
+     "rtl": false,
+     "rows": [
+      [
+       "Field",
+       "الحقل",
+       "Value"
+      ],
+      [
+       "Company name",
+       "اسم الشركة",
+       "Example Trading LLC"
+      ],
+      [
+       "Commercial register",
+       "السجل التجاري",
+       "CR-778812"
+      ],
+      [
+       "Contact email",
+       "البريد الإلكتروني",
+       "licensing@example.com"
+      ],
+      [
+       "Employees",
+       "عدد الموظفين",
+       "48"
+      ]
+     ],
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Office use only: see the stamp below.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "Section C - Declaration",
+     "rtl": false,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "The applicant shall submit two certified copies within fourteen days of approval.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Electronic submissions are accepted through the licensing portal.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "I declare that the information provided is complete and correct.",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "Signature:\t\tDate:\t20/01/2026",
+     "rtl": false,
+     "page": 1
+    },
+    {
+     "type": "footer",
+     "text": "Form ML-12 (rev. 2026)",
+     "rtl": false,
+     "page": 1
+    }
+   ]
+  }
+ ]
+}

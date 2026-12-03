@@ -1,0 +1,106 @@
+//! Cell addresses of a workbook: every non-empty cell of every sheet with its row and column, for callers
+//! that must point at a place in a spreadsheet (a search hit says `Budget!C14`).
+
+use crate::error::{invalid, timeout, Result};
+use crate::pkg::{parse_xml, Package, S};
+use crate::Options;
+
+/// One non-empty cell, as Excel shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellValue {
+    /// 1-based row.
+    pub row: u32,
+    /// 1-based column (A = 1).
+    pub col: u32,
+    /// The displayed value.
+    pub value: String,
+}
+
+impl CellValue {
+    /// The A1 address without the sheet (`C14`).
+    pub fn address(&self) -> String {
+        format!("{}{}", column_letters(self.col), self.row)
+    }
+}
+
+/// The non-empty cells of one sheet, row by row, left to right.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetCells {
+    pub name: String,
+    pub hidden: bool,
+    pub cells: Vec<CellValue>,
+}
+
+/// Column number to letters: 1 -> `A`, 28 -> `AB`.
+pub fn column_letters(mut n: u32) -> String {
+    let mut s = Vec::new();
+    while n > 0 {
+        s.push(char::from(b'A' + ((n - 1) % 26) as u8));
+        n = (n - 1) / 26;
+    }
+    s.iter().rev().collect()
+}
+
+/// Read the cells of an `.xlsx` workbook (every sheet, hidden ones flagged). Other files are refused.
+pub fn read_cells(data: Vec<u8>, opts: &Options) -> Result<Vec<SheetCells>> {
+    if data.starts_with(b"\xD0\xCF\x11\xE0") {
+        return Err(invalid("Cell addresses are only read from .xlsx files"));
+    }
+    let pkg = Package::open(data, opts.limits, opts.deadline)?;
+    let main = pkg
+        .rel_of_type("", "officeDocument")?
+        .ok_or_else(|| invalid("Not an Office document (no main part)"))?;
+    if !pkg.has(&main) {
+        return Err(invalid(
+            "The Office file is damaged: its main document part is missing",
+        ));
+    }
+    let src = pkg.text(&main)?;
+    let doc = parse_xml(&src)?;
+    let tn = doc.root_element().tag_name();
+    if (tn.namespace().unwrap_or(""), tn.name()) != (S, "workbook") {
+        return Err(invalid("Not an Excel workbook"));
+    }
+    let grids = crate::xlsx::Xlsx::new(&pkg, &main, false, opts.hidden)?.grids(&doc)?;
+    if pkg.expired() {
+        return Err(timeout());
+    }
+    Ok(grids
+        .into_iter()
+        .map(|g| SheetCells {
+            hidden: g.state != crate::xlsx::SheetState::Visible,
+            name: g.name,
+            cells: g
+                .cells
+                .into_iter()
+                .map(|((row, col), c)| CellValue {
+                    row,
+                    col,
+                    value: c.value,
+                })
+                .collect(),
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn letters() {
+        assert_eq!(column_letters(1), "A");
+        assert_eq!(column_letters(26), "Z");
+        assert_eq!(column_letters(28), "AB");
+        assert_eq!(column_letters(16384), "XFD");
+        assert_eq!(
+            CellValue {
+                row: 14,
+                col: 3,
+                value: String::new()
+            }
+            .address(),
+            "C14"
+        );
+    }
+}

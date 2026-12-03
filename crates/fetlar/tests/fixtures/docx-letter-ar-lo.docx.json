@@ -1,0 +1,164 @@
+{
+ "kind": "docx",
+ "pages": [
+  {
+   "page": 1,
+   "title": null,
+   "blocks": [
+    {
+     "type": "header",
+     "text": "وزارة المثال - إدارة التراخيص",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "وزارة المثال",
+     "rtl": true,
+     "level": 1,
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "خطاب بشأن تجديد الترخيص التجاري",
+     "rtl": true,
+     "level": 1,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "التاريخ: ١٥ يناير ٢٠٢٦",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "الرقم المرجعي: EX-2026-0042",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "السادة / شركة المثال للتجارة (Example Trading LLC) المحترمين،",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "تحية طيبة وبعد،",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "نود إفادتكم بأنه تمت مراجعة طلب تجديد الترخيص التجاري رقم ٤٥٦٧٨ المقدم بتاريخ ٢ ديسمبر ٢٠٢٥، وقد تقررت الموافقة عليه وفق الشروط التالية:",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "سداد الرسوم المستحقة خلال ٣٠ يوماً.",
+     "rtl": true,
+     "level": 0,
+     "ordered": true,
+     "label": "1.",
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "تقديم شهادة تأمين سارية المفعول.",
+     "rtl": true,
+     "level": 0,
+     "ordered": true,
+     "label": "2.",
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "تشمل التأمين ضد الحريق والسرقة.",
+     "rtl": true,
+     "level": 1,
+     "ordered": true,
+     "label": "a.",
+     "page": 1
+    },
+    {
+     "type": "list_item",
+     "text": "الالتزام بمعايير السلامة المعتمدة.",
+     "rtl": true,
+     "level": 0,
+     "ordered": true,
+     "label": "3.",
+     "page": 1
+    },
+    {
+     "type": "heading",
+     "text": "تفاصيل الرسوم",
+     "rtl": true,
+     "level": 2,
+     "page": 1
+    },
+    {
+     "type": "table",
+     "text": "البند | المبلغ (ريال) | ملاحظات\nرسوم التجديد | ٢٬٥٠٠ | تدفع مرة واحدة\nرسوم الفحص | 750 | تشمل زيارة ميدانية\nالإجمالي | ٣٬٢٥٠ ريال | ",
+     "rtl": true,
+     "rows": [
+      [
+       "البند",
+       "المبلغ (ريال)",
+       "ملاحظات"
+      ],
+      [
+       "رسوم التجديد",
+       "٢٬٥٠٠",
+       "تدفع مرة واحدة"
+      ],
+      [
+       "رسوم الفحص",
+       "750",
+       "تشمل زيارة ميدانية"
+      ],
+      [
+       "الإجمالي",
+       "٣٬٢٥٠ ريال",
+       ""
+      ]
+     ],
+     "spans": [
+      {
+       "row": 3,
+       "col": 1,
+       "rowspan": 1,
+       "colspan": 2
+      }
+     ],
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "ملاحظة: تدفع الرسوم إلكترونياً.",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "وتفضلوا بقبول فائق الاحترام والتقدير،",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "paragraph",
+     "text": "مدير إدارة التراخيص",
+     "rtl": true,
+     "page": 1
+    },
+    {
+     "type": "footer",
+     "text": "هاتف: ٨٠٠١٢٣٤ - البريد: info@example.gov",
+     "rtl": true,
+     "page": 1
+    }
+   ]
+  }
+ ]
+}

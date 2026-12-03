@@ -1,0 +1,25 @@
+[workspace]
+members = ["crates/fetlar", "crates/fetlar-index", "cli"]
+exclude = ["fuzz"]
+resolver = "2"
+
+[workspace.package]
+version = "0.6.0"
+edition = "2021"
+# Oldest Rust that builds and tests the workspace; zip 9 needs 1.89. Tested by the `msrv` CI job.
+rust-version = "1.89"
+license = "Apache-2.0"
+repository = "https://github.com/iamsj7/fetlar"
+homepage = "https://fetlar.dev"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = false

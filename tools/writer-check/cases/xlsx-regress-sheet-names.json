@@ -1,0 +1,122 @@
+{
+ "kind": "xlsx",
+ "about": "Sheet names with ß, dotted capital I and other letters Excel compares in its own way; İstanbul and istanbul are different sheets.",
+ "sheets": [
+  {
+   "name": "Straße",
+   "rows": [
+    [
+     {
+      "v": "Straße"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Maße",
+   "rows": [
+    [
+     {
+      "v": "Maße"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "İstanbul",
+   "rows": [
+    [
+     {
+      "v": "İstanbul"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "istanbul",
+   "rows": [
+    [
+     {
+      "v": "istanbul"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Ünï Çödé",
+   "rows": [
+    [
+     {
+      "v": "Ünï Çödé"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "日本語",
+   "rows": [
+    [
+     {
+      "v": "日本語"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "الميزانية 2026",
+   "rows": [
+    [
+     {
+      "v": "الميزانية 2026"
+     }
+    ]
+   ]
+  }
+ ],
+ "expect": {
+  "Straße": [
+   [
+    "Straße"
+   ]
+  ],
+  "Maße": [
+   [
+    "Maße"
+   ]
+  ],
+  "İstanbul": [
+   [
+    "İstanbul"
+   ]
+  ],
+  "istanbul": [
+   [
+    "istanbul"
+   ]
+  ],
+  "Ünï Çödé": [
+   [
+    "Ünï Çödé"
+   ]
+  ],
+  "日本語": [
+   [
+    "日本語"
+   ]
+  ],
+  "الميزانية 2026": [
+   [
+    "الميزانية 2026"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "part": "xl/workbook.xml",
+   "xpath": "count(//s:sheet)",
+   "min": 7,
+   "max": 7,
+   "about": "seven sheets"
+  }
+ ]
+}

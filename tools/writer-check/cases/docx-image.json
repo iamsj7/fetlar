@@ -1,0 +1,14 @@
+{
+  "kind": "docx",
+  "about": "An inline picture with alternative text and a set size, and a caption.",
+  "blocks": [
+    {"type": "image", "src": "assets/chart.png", "width_in": 3.0, "alt": "Bar chart of revenue by region"},
+    {"type": "paragraph", "text": "Figure 1: Revenue by region", "style": "Caption"}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//wp:inline//pic:pic", "about": "inline picture"},
+    {"part": "word/document.xml", "xpath": "//wp:inline/wp:docPr[@descr='Bar chart of revenue by region']", "about": "alternative text"},
+    {"part": "word/document.xml", "xpath": "//wp:inline/wp:extent[@cx='2743200']", "about": "3 inches wide"},
+    {"part": "word/media/*", "xpath": "true()", "about": "picture stored in the package", "binary": true}
+  ]
+}

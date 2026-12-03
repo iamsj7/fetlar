@@ -1,0 +1,26 @@
+/target
+/ref
+*.profraw
+.DS_Store
+/tools/writer-check/ooxml-validate/bin
+/tools/writer-check/ooxml-validate/obj
+/tools/writer-check/out
+/tools/writer-check/rust-bench/target
+/tools/writer-check/bench-adapters/node/node_modules
+/tools/writer-check/bench-adapters/java/target
+/tools/writer-check/bench-adapters/dotnet/bin
+/tools/writer-check/bench-adapters/dotnet/obj
+/tools/writer-check/bench-adapters/go/bin
+/tools/writer-check/bench-adapters/c/bench
+
+# Release signing keys never belong in the repository
+fetlar-release.key
+*.key
+minisign.key
+
+# Browser-tool screenshots and logs (Playwright MCP); never commit.
+.playwright-mcp/
+
+# Python bytecode
+__pycache__/
+*.pyc

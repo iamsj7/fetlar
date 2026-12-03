@@ -1,0 +1,31 @@
+{
+ "kind": "fill",
+ "target": "docx",
+ "generate": "mail_merge",
+ "rows": 1000,
+ "about": "A mail merge: one letter per record, 1,000 letters from one template; each is checked and one is opened by Word.",
+ "template": {
+  "kind": "docx",
+  "blocks": [
+   {
+    "type": "paragraph",
+    "text": "Dear {{name}}, your balance is {{amount | number:\"#,##0.00\"}}."
+   },
+   {
+    "type": "paragraph",
+    "text": "Reference {{id | digits:\"latin\"}} from {{$.authority}}."
+   }
+  ]
+ },
+ "blocks": [
+  {
+   "type": "paragraph",
+   "text": "Dear Sara 500, your balance is 225.00."
+  },
+  {
+   "type": "paragraph",
+   "text": "Reference 1500 from مكتب الخدمات."
+  }
+ ],
+ "informational": true
+}

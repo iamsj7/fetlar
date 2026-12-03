@@ -1,0 +1,30 @@
+:root{color-scheme:light dark;--bg:#fff;--fg:#111;--mute:#6b6b6b;--line:#e2e2e2;--head:#f5f5f5;--note:#f7f7f7}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--fg:#ececec;--mute:#9a9a9a;--line:#333;--head:#222;--note:#1d1d1d}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;padding:28px 32px 40px;background:var(--bg);color:var(--fg);
+font:15px/1.55 Inter,-apple-system,BlinkMacSystemFont,"SF Pro Text","Geeza Pro","Segoe UI",sans-serif;
+-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
+main{max-width:860px;margin:0 auto}
+h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.4em 0 .5em;font-weight:650;letter-spacing:-.01em}
+h1{font-size:1.7em}h2{font-size:1.4em}h3{font-size:1.2em}h4,h5,h6{font-size:1.05em}
+p{margin:.6em 0;white-space:pre-wrap}
+.li{margin:.2em 0;display:flex;gap:.6em}
+.li .lb{flex:none;min-width:1.6em;color:var(--mute);font-variant-numeric:tabular-nums}
+.li .tx{white-space:pre-wrap}
+.sheet,.slide{margin:2.2em 0 .6em;padding-top:1em;border-top:1px solid var(--line);font-size:.8em;font-weight:600;
+text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.sheet:first-child,.slide:first-child{margin-top:0;border-top:0;padding-top:0}
+.tw{overflow-x:auto;margin:.8em 0}
+table{border-collapse:collapse;font-size:.92em;font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--line);padding:4px 10px;vertical-align:top;white-space:pre-wrap;text-align:start}
+th{background:var(--head);font-weight:600}
+td.n,th.n{text-align:end}
+caption{caption-side:top;text-align:start;font-weight:600;padding:0 0 .4em}
+.aside{margin:.8em 0;padding:.5em .9em;background:var(--note);border-inline-start:3px solid var(--line);color:var(--mute);font-size:.9em;white-space:pre-wrap}
+.mute{color:var(--mute);font-size:.88em}
+.cut{margin:1.2em 0;color:var(--mute);font-size:.88em;font-style:italic}
+.err{max-width:520px;margin:12vh auto 0;text-align:center}
+.err h1{font-size:1.25em;margin:0 0 .4em}
+.err p{color:var(--mute);white-space:normal}
+.link{text-decoration:underline;text-decoration-color:var(--mute)}

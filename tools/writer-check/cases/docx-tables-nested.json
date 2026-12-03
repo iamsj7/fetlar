@@ -1,0 +1,22 @@
+{
+  "kind": "docx",
+  "about": "Tables: a nested table, row height, cell margins, vertical alignment, an Arabic table with a merged header, fixed layout with widths.",
+  "blocks": [
+    {"type": "table", "cell_margin": 0.1, "row_height": 0.5,
+     "rows": [["Outer A", {"blocks": [{"type": "paragraph", "text": "Before"}, {"type": "table", "rows": [["i1", "i2"], ["i3", "i4"]]}]}], [{"text": "Middle", "valign": "center"}, "Outer D"]],
+     "read_as": [["Outer A", "Before"], ["Middle", "Outer D"]], "read_also": [[["i1", "i2"], ["i3", "i4"]]]},
+    {"type": "paragraph", "text": "Between"},
+    {"type": "table", "rtl": true, "header_rows": 1, "widths": [2.0, 2.0, 2.0],
+     "rows": [["", "", ""], ["أ", "ب", "ج"]],
+     "merges": [{"from": [0, 0], "to": [0, 2], "text": "عنوان الجدول"}],
+     "read_as": [["عنوان الجدول", "", ""], ["أ", "ب", "ج"]]}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:tc//w:tbl", "about": "nested table"},
+    {"part": "word/document.xml", "xpath": "//w:trPr/w:trHeight[@w:val='720']", "about": "row height"},
+    {"part": "word/document.xml", "xpath": "//w:tblPr/w:tblCellMar/w:left[@w:w='144']", "about": "cell margins"},
+    {"part": "word/document.xml", "xpath": "//w:tcPr/w:vAlign[@w:val='center']", "about": "vertical alignment"},
+    {"part": "word/document.xml", "xpath": "//w:tblPr[w:bidiVisual]/w:tblLayout[@w:type='fixed']", "about": "fixed layout in an Arabic table"},
+    {"part": "word/document.xml", "xpath": "//w:tcPr/w:gridSpan[@w:val='3']", "about": "merged header"}
+  ]
+}

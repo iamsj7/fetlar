@@ -1,0 +1,97 @@
+{
+  "kind": "xlsx",
+  "about": "A right-to-left sheet with an Arabic name, Arabic headers and text, mixed Arabic and Latin, and numbers.",
+  "sheets": [
+    {
+      "name": "الميزانية",
+      "rtl": true,
+      "rows": [
+        [
+          {
+            "v": "البند"
+          },
+          {
+            "v": "المبلغ"
+          },
+          {
+            "v": "ملاحظات"
+          }
+        ],
+        [
+          {
+            "v": "الرواتب"
+          },
+          {
+            "v": 250000,
+            "fmt": "#,##0"
+          },
+          {
+            "v": "تشمل البدلات (Allowances)"
+          }
+        ],
+        [
+          {
+            "v": "الإيجار"
+          },
+          {
+            "v": 48000,
+            "fmt": "#,##0"
+          },
+          {
+            "v": "عقد رقم 2026/15"
+          }
+        ],
+        [
+          {
+            "v": "الإجمالي"
+          },
+          {
+            "f": "SUM(B2:B3)",
+            "v": 298000,
+            "fmt": "#,##0"
+          }
+        ]
+      ]
+    }
+  ],
+  "expect": {
+    "الميزانية": [
+      [
+        "البند",
+        "المبلغ",
+        "ملاحظات"
+      ],
+      [
+        "الرواتب",
+        "250,000",
+        "تشمل البدلات (Allowances)"
+      ],
+      [
+        "الإيجار",
+        "48,000",
+        "عقد رقم 2026/15"
+      ],
+      [
+        "الإجمالي",
+        "298,000"
+      ]
+    ]
+  },
+  "asserts": [
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:sheetView[@rightToLeft='1' or @rightToLeft='true']",
+      "about": "right-to-left sheet"
+    },
+    {
+      "part": "xl/workbook.xml",
+      "xpath": "//s:sheet[@name='الميزانية']",
+      "about": "Arabic sheet name"
+    },
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:c[s:f]/s:v",
+      "about": "formula stores its result"
+    }
+  ]
+}

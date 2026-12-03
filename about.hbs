@@ -1,0 +1,30 @@
+THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
+
+The fetlar binary includes the third-party Rust crates listed below. Each is
+distributed under the licence reproduced with it. Fetlar itself is licensed under
+Apache-2.0; see LICENSE and NOTICE.
+
+This file is generated from Cargo.lock by scripts/third-party-notices.sh
+(cargo-about with about.toml and about.hbs). Do not edit it by hand.
+
+===============================================================================
+LICENCES
+===============================================================================
+{{#each overview}}
+  - {{{name}}}
+{{/each}}
+{{#each licenses}}
+
+===============================================================================
+{{{name}}}
+-------------------------------------------------------------------------------
+Used by:
+{{#each used_by}}
+{{#if (and (ne crate.name "fetlar") (ne crate.name "fetlar-cli"))}}
+  - {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/if}}
+{{/each}}
+-------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}

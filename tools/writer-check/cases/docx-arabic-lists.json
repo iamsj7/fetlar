@@ -1,0 +1,16 @@
+{
+  "kind": "docx",
+  "about": "Arabic list numbering: Arabic letters (أ، ب، ج) and Arabic-Indic digits (١، ٢، ٣) in right-to-left lists.",
+  "rtl": true,
+  "blocks": [
+    {"type": "list_item", "ordered": true, "num_format": "arabicAbjad", "level": 0, "text": "البند الأول", "rtl": true},
+    {"type": "list_item", "ordered": true, "num_format": "arabicAbjad", "level": 0, "text": "البند الثاني", "rtl": true},
+    {"type": "list_item", "ordered": true, "num_format": "hindiNumbers", "level": 0, "text": "الخطوة الأولى", "rtl": true, "list": 2},
+    {"type": "list_item", "ordered": true, "num_format": "hindiNumbers", "level": 0, "text": "الخطوة الثانية", "rtl": true, "list": 2}
+  ],
+  "asserts": [
+    {"part": "word/numbering.xml", "xpath": "//w:numFmt[@w:val='arabicAbjad' or @w:val='arabicAlpha']", "about": "Arabic letter numbering"},
+    {"part": "word/numbering.xml", "xpath": "//w:numFmt[@w:val='hindiNumbers' or @w:val='arabicNumbers']", "about": "Arabic-Indic digit numbering"},
+    {"part": "word/document.xml", "xpath": "count(//w:p[w:pPr/w:numPr and w:pPr/w:bidi])", "min": 4, "about": "list paragraphs right to left"}
+  ]
+}

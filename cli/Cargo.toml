@@ -1,0 +1,55 @@
+[package]
+name = "fetlar-cli"
+description = "Word, Excel and PowerPoint files to Markdown, text or JSON"
+readme = "../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+homepage.workspace = true
+
+[dependencies]
+same-file = "1"
+clap = { version = "4.6.9", features = ["derive"] }
+# Keep `version` equal to the workspace version (cargo-deny rejects path dependencies without one).
+fetlar = { path = "../crates/fetlar", version = "0.6.0" }
+fetlar-index = { path = "../crates/fetlar-index", version = "0.6.0" }
+mimalloc = { version = "0.1.52", features = ["v2"] }
+rayon = "1.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+unicode-general-category = "1.1.0"
+unicode-normalization = "0.1.26"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha2 = "0.11.2"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+ring = "0.17"
+base64 = "0.23"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+# Already in the tree (no new crate); only for the local time zone in the comparison report.
+windows-sys = { version = "0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Time"] }
+
+[target.'cfg(windows)'.dependencies.zip]
+version = "9.8.2"
+default-features = false
+features = ["deflate-flate2-zlib-rs"]
+
+[[bin]]
+name = "fetlar"
+path = "src/main.rs"
+
+[dev-dependencies]
+fetlar-cli = { path = ".", version = "0.6.0", features = ["test-hooks"] }
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[features]
+# Hidden `fetlar update` flags for the integration tests (--target-path, --test-pubkey); enabled only by the
+# self dev-dependency above, so release builds do not have them.
+test-hooks = []

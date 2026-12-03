@@ -1,0 +1,78 @@
+{
+  "kind": "docx",
+  "about": "Custom styles: a paragraph style based on Normal and a character style, defined in styles.xml and used in the document.",
+  "styles": [
+    {
+      "id": "NoteText",
+      "name": "Note Text",
+      "type": "paragraph",
+      "based_on": "Normal",
+      "font": "Georgia",
+      "size": 11,
+      "color": "555555",
+      "italic": true,
+      "space_after": 8
+    },
+    {
+      "id": "Emphasis2",
+      "name": "Emphasis Two",
+      "type": "character",
+      "bold": true,
+      "color": "1F4E79"
+    }
+  ],
+  "blocks": [
+    {
+      "type": "paragraph",
+      "style": "NoteText",
+      "text": "A note in a custom paragraph style."
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "Plain then "
+        },
+        {
+          "text": "styled",
+          "style": "Emphasis2"
+        },
+        {
+          "text": " words."
+        }
+      ]
+    }
+  ],
+  "asserts": [
+    {
+      "part": "word/styles.xml",
+      "xpath": "//w:style[@w:type='paragraph' and @w:styleId='NoteText']/w:basedOn[@w:val='Normal']",
+      "about": "paragraph style based on Normal"
+    },
+    {
+      "part": "word/styles.xml",
+      "xpath": "//w:style[@w:styleId='NoteText']/w:name[@w:val='Note Text']",
+      "about": "style display name"
+    },
+    {
+      "part": "word/styles.xml",
+      "xpath": "//w:style[@w:styleId='NoteText']/w:rPr/w:i",
+      "about": "style is italic"
+    },
+    {
+      "part": "word/styles.xml",
+      "xpath": "//w:style[@w:type='character']/w:name[@w:val='Emphasis Two']",
+      "about": "character style (found by name: Word regenerates style ids from names)"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:pPr/w:pStyle[@w:val='NoteText']",
+      "about": "paragraph uses the style"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:r[w:rPr/w:rStyle]/w:t[.='styled']",
+      "about": "run uses the character style"
+    }
+  ]
+}

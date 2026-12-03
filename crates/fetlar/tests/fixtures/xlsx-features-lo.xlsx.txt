@@ -1,0 +1,25 @@
+Summary
+Quarterly Sales Summary
+Region	Units	Unit Price	Revenue	Share	Last Order
+North	1,200	$12.50	$15,000.00	42.6%	2026-01-15
+South	980	$14.25	$13,965.00	39.7%	2026-02-03
+West	640	$9.75	$6,240.00	17.7%	2026-03-27
+Total	2,820		$35,205.00	100.0%	
+Exchange rate	3.6725
+Fee (AED)	AED 1,234.50
+Growth	12.50%
+Report date	31 Mar 2026
+Adjustment	(250.00)
+Status	BalancedOrders
+Order ID	Customer	Product	Qty	Delivered	Comment
+ORD-1001	Example Trading LLC	Pallet racking	4	TRUE	Delivered on time
+ORD-1002	Sample Logistics Co	Cold room panel	12	FALSE	Awaiting customs
+ORD-1003	Demo Foods FZE	Forklift battery	2	TRUE	تم التسليم
+ORD-1004	Example Trading LLC	Shrink wrap roll	150	TRUE	
+ORD-1005	Placeholder Retail	Barcode scanner	7	FALSE	Partial shipment, 3 of 7المبيعات
+المنطقة	المبيعات	النسبة	ملاحظات
+الرياض	125,000	35%	أداء ممتاز
+جدة	98,000	27%	نمو مستقر
+الدمام	64,500	18%	يحتاج متابعة
+الإجمالي	287,500	80%	
+رمز الفرع	١٢٣٤		

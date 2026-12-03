@@ -1,0 +1,87 @@
+{
+  "kind": "xlsx",
+  "about": "Text that breaks naive writers: XML special characters, a control character, leading and trailing spaces, line breaks, emoji, a long cell, and text that looks like a number.",
+  "sheets": [
+    {
+      "name": "Edge <&> x's",
+      "rows": [
+        [
+          {
+            "v": "a < b & c > d \"quoted\""
+          }
+        ],
+        [
+          {
+            "v": "bell\u0007char"
+          }
+        ],
+        [
+          {
+            "v": "  padded  "
+          }
+        ],
+        [
+          {
+            "v": "line one\nline two"
+          }
+        ],
+        [
+          {
+            "v": "emoji 👍🏽 and 𝑋"
+          }
+        ],
+        [
+          {
+            "v": "007"
+          }
+        ],
+        [
+          {
+            "v": "=not a formula"
+          }
+        ],
+        [
+          {
+            "v": "LONG_TEXT_32000"
+          }
+        ]
+      ]
+    }
+  ],
+  "expect": {
+    "Edge <&> x's": [
+      [
+        "a < b & c > d \"quoted\""
+      ],
+      [
+        "bellchar"
+      ],
+      [
+        "  padded  "
+      ],
+      [
+        "line one\nline two"
+      ],
+      [
+        "emoji 👍🏽 and 𝑋"
+      ],
+      [
+        "007"
+      ],
+      [
+        "=not a formula"
+      ],
+      [
+        "LONG_TEXT_32000"
+      ]
+    ]
+  },
+  "asserts": [
+    {
+      "part": "xl/worksheets/*.xml",
+      "xpath": "//s:c[not(s:f)]",
+      "min": 8,
+      "about": "text that looks like a formula is stored as text"
+    }
+  ]
+}

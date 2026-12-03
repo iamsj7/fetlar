@@ -1,0 +1,27 @@
+{
+  "kind": "docx",
+  "about": "More paragraph formatting: tab stops with leaders, borders, shading, widow control, keep lines together, outline level, exact and at-least line spacing, Arabic justification (kashida), distributed alignment.",
+  "blocks": [
+    {"type": "paragraph", "text": "Item\t1,250.00", "tabs": [{"pos": 4.0, "kind": "right", "leader": "dot"}], "read_as": "Item\t1,250.00"},
+    {"type": "paragraph", "text": "Boxed and shaded", "border": {"style": "single", "width": 1.5, "color": "1F4E79", "space": 4}, "shading": "DEEAF6"},
+    {"type": "paragraph", "text": "Keep lines together and widow control", "keep_together": true, "widow_control": true},
+    {"type": "heading", "level": 4, "style": "Normal", "text": "Outline level 3 on a Normal paragraph", "outline_level": 3},
+    {"type": "paragraph", "text": "Exactly 18 pt", "line_exact": 18},
+    {"type": "paragraph", "text": "At least 24 pt", "line_at_least": 24},
+    {"type": "paragraph", "text": "Distributed", "align": "distribute"},
+    {"type": "paragraph", "text": "فقرة بمحاذاة ممتدة بالكشيدة", "rtl": true, "align": "highKashida"},
+    {"type": "paragraph", "text": "Right indent 1 inch, end aligned", "indent_right": 1.0, "align": "end"}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:tabs/w:tab[@w:val='right' and @w:leader='dot' and @w:pos='5760']", "about": "right tab with dot leader"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:pBdr/w:top[@w:val='single' and @w:sz='12']", "about": "paragraph border"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:shd[@w:fill='DEEAF6']", "about": "paragraph shading"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:keepLines", "about": "keep lines together"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:outlineLvl[@w:val='3']", "about": "outline level"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:spacing[@w:line='360' and @w:lineRule='exact']", "about": "exact line spacing"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:spacing[@w:line='480' and @w:lineRule='atLeast']", "about": "at least line spacing"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:jc[@w:val='distribute']", "about": "distributed"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:jc[@w:val='highKashida']", "about": "kashida justification"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:ind[@w:right='1440']", "about": "right indent"}
+  ]
+}

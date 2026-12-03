@@ -1,0 +1,222 @@
+{
+ "kind": "xlsx",
+ "pages": [
+  {
+   "page": 1,
+   "title": "Summary",
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "Summary",
+     "rtl": false,
+     "level": 2
+    },
+    {
+     "type": "paragraph",
+     "text": "Quarterly Sales Summary",
+     "rtl": false
+    },
+    {
+     "type": "table",
+     "text": "Region | Units | Unit Price | Revenue | Share | Last Order\nNorth | 1,200 | $12.50 | $15,000.00 | 42.6% | 2026-01-15\nSouth | 980 | $14.25 | $13,965.00 | 39.7% | 2026-02-03\nWest | 640 | $9.75 | $6,240.00 | 17.7% | 2026-03-27\nTotal | 2,820 |  | $35,205.00 | 100.0% | ",
+     "rtl": false,
+     "rows": [
+      [
+       "Region",
+       "Units",
+       "Unit Price",
+       "Revenue",
+       "Share",
+       "Last Order"
+      ],
+      [
+       "North",
+       "1,200",
+       "$12.50",
+       "$15,000.00",
+       "42.6%",
+       "2026-01-15"
+      ],
+      [
+       "South",
+       "980",
+       "$14.25",
+       "$13,965.00",
+       "39.7%",
+       "2026-02-03"
+      ],
+      [
+       "West",
+       "640",
+       "$9.75",
+       "$6,240.00",
+       "17.7%",
+       "2026-03-27"
+      ],
+      [
+       "Total",
+       "2,820",
+       "",
+       "$35,205.00",
+       "100.0%",
+       ""
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "text": "Exchange rate | 3.6725\nFee (AED) | AED 1,234.50\nGrowth | 12.50%\nReport date | 31 Mar 2026\nAdjustment | (250.00)\nStatus | Balanced",
+     "rtl": false,
+     "rows": [
+      [
+       "Exchange rate",
+       "3.6725"
+      ],
+      [
+       "Fee (AED)",
+       "AED 1,234.50"
+      ],
+      [
+       "Growth",
+       "12.50%"
+      ],
+      [
+       "Report date",
+       "31 Mar 2026"
+      ],
+      [
+       "Adjustment",
+       "(250.00)"
+      ],
+      [
+       "Status",
+       "Balanced"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "page": 2,
+   "title": "Orders",
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "Orders",
+     "rtl": false,
+     "level": 2
+    },
+    {
+     "type": "table",
+     "text": "Order ID | Customer | Product | Qty | Delivered | Comment\nORD-1001 | Example Trading LLC | Pallet racking | 4 | TRUE | Delivered on time\nORD-1002 | Sample Logistics Co | Cold room panel | 12 | FALSE | Awaiting customs\nORD-1003 | Demo Foods FZE | Forklift battery | 2 | TRUE | تم التسليم\nORD-1004 | Example Trading LLC | Shrink wrap roll | 150 | TRUE | \nORD-1005 | Placeholder Retail | Barcode scanner | 7 | FALSE | Partial shipment, 3 of 7",
+     "rtl": false,
+     "rows": [
+      [
+       "Order ID",
+       "Customer",
+       "Product",
+       "Qty",
+       "Delivered",
+       "Comment"
+      ],
+      [
+       "ORD-1001",
+       "Example Trading LLC",
+       "Pallet racking",
+       "4",
+       "TRUE",
+       "Delivered on time"
+      ],
+      [
+       "ORD-1002",
+       "Sample Logistics Co",
+       "Cold room panel",
+       "12",
+       "FALSE",
+       "Awaiting customs"
+      ],
+      [
+       "ORD-1003",
+       "Demo Foods FZE",
+       "Forklift battery",
+       "2",
+       "TRUE",
+       "تم التسليم"
+      ],
+      [
+       "ORD-1004",
+       "Example Trading LLC",
+       "Shrink wrap roll",
+       "150",
+       "TRUE",
+       ""
+      ],
+      [
+       "ORD-1005",
+       "Placeholder Retail",
+       "Barcode scanner",
+       "7",
+       "FALSE",
+       "Partial shipment, 3 of 7"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "page": 3,
+   "title": "المبيعات",
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "المبيعات",
+     "rtl": true,
+     "level": 2
+    },
+    {
+     "type": "table",
+     "text": "المنطقة | المبيعات | النسبة | ملاحظات\nالرياض | 125,000 | 35% | أداء ممتاز\nجدة | 98,000 | 27% | نمو مستقر\nالدمام | 64,500 | 18% | يحتاج متابعة\nالإجمالي | 287,500 | 80% | \nرمز الفرع | ١٢٣٤ |  | ",
+     "rtl": true,
+     "rows": [
+      [
+       "المنطقة",
+       "المبيعات",
+       "النسبة",
+       "ملاحظات"
+      ],
+      [
+       "الرياض",
+       "125,000",
+       "35%",
+       "أداء ممتاز"
+      ],
+      [
+       "جدة",
+       "98,000",
+       "27%",
+       "نمو مستقر"
+      ],
+      [
+       "الدمام",
+       "64,500",
+       "18%",
+       "يحتاج متابعة"
+      ],
+      [
+       "الإجمالي",
+       "287,500",
+       "80%",
+       ""
+      ],
+      [
+       "رمز الفرع",
+       "١٢٣٤",
+       "",
+       ""
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+name: fuzz
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [read_any, zip_part, docx_html, numfmt, normalize, docx_write, template_fill, csv, html, xls]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: python3 fuzz/seed_corpus.py
+      # Targets without seed files (the writers) start from an empty corpus folder.
+      - run: mkdir -p fuzz/corpus/${{ matrix.target }}
+      - name: Fuzz for 5 minutes
+        working-directory: fuzz
+        # rust-toolchain.toml pins stable; cargo-fuzz needs nightly (-Zsanitizer).
+        env:
+          RUSTUP_TOOLCHAIN: nightly
+        run: >
+          cargo fuzz run -O ${{ matrix.target }} corpus/${{ matrix.target }} --
+          -max_total_time=300 -timeout=10 -rss_limit_mb=2048
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-${{ matrix.target }}-artifacts
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore

@@ -1,0 +1,391 @@
+{
+ "kind": "fill",
+ "target": "xlsx",
+ "about": "A report with groups: a loop of groups, each with a loop of items and its own subtotal, a grand total that adds the subtotals, a running balance, and a block that is left out (its rows are deleted and a reference into them becomes #REF!, as in Excel).",
+ "template": {
+  "kind": "xlsx",
+  "sheets": [
+   {
+    "name": "Groups",
+    "rows": [
+     [
+      {
+       "v": "{{title}}",
+       "bold": true
+      }
+     ],
+     [
+      {
+       "v": "Name",
+       "bold": true
+      },
+      {
+       "v": "Qty",
+       "bold": true
+      },
+      {
+       "v": "Running",
+       "bold": true
+      }
+     ],
+     [
+      {
+       "v": "{{#groups}}{{gname}}",
+       "bold": true
+      }
+     ],
+     [
+      {
+       "v": "{{#items}}{{name}}"
+      },
+      {
+       "v": "{{qty}}"
+      },
+      {
+       "f": "C3+B4",
+       "v": 0
+      },
+      {
+       "v": "{{/items}}"
+      }
+     ],
+     [
+      {
+       "v": "Subtotal"
+      },
+      {
+       "f": "SUM(B4:B4)",
+       "v": 0
+      },
+      {
+       "v": "{{/groups}}"
+      }
+     ],
+     [
+      {
+       "v": "Grand total",
+       "bold": true
+      },
+      {
+       "f": "SUMIF(A3:A5,\"Subtotal\",B3:B5)",
+       "v": 0
+      }
+     ],
+     [
+      {
+       "v": "{{?extra}}Extra"
+      },
+      {
+       "v": 100
+      },
+      {
+       "v": "{{/extra}}"
+      }
+     ],
+     [
+      {
+       "v": "After the block"
+      },
+      {
+       "f": "SUM(B6:B7)",
+       "v": 0
+      },
+      {
+       "f": "IFERROR(B7,\"gone\")",
+       "v": ""
+      }
+     ]
+    ]
+   },
+   {
+    "name": "Bal",
+    "rows": [
+     [
+      {
+       "v": "Memo",
+       "bold": true
+      },
+      {
+       "v": "Amount",
+       "bold": true
+      },
+      {
+       "v": "Balance",
+       "bold": true
+      }
+     ],
+     [
+      {
+       "v": "Opening"
+      },
+      null,
+      {
+       "v": 100
+      }
+     ],
+     [
+      {
+       "v": "{{#tx}}{{memo}}"
+      },
+      {
+       "v": "{{amount}}"
+      },
+      {
+       "f": "C2+B3",
+       "v": 0
+      },
+      {
+       "v": "{{/tx}}"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "data": {
+  "title": "Groups",
+  "extra": false,
+  "groups": [
+   {
+    "gname": "G1",
+    "items": [
+     {
+      "name": "a",
+      "qty": 1
+     },
+     {
+      "name": "b",
+      "qty": 2
+     }
+    ]
+   },
+   {
+    "gname": "G2",
+    "items": [
+     {
+      "name": "c",
+      "qty": 3
+     },
+     {
+      "name": "d",
+      "qty": 4
+     },
+     {
+      "name": "e",
+      "qty": 5
+     }
+    ]
+   }
+  ],
+  "tx": [
+   {
+    "memo": "m1",
+    "amount": 10
+   },
+   {
+    "memo": "m2",
+    "amount": -5
+   },
+   {
+    "memo": "m3",
+    "amount": 20
+   }
+  ]
+ },
+ "expect": {
+  "Groups": [
+   [
+    "Groups"
+   ],
+   [
+    "Name",
+    "Qty",
+    "Running"
+   ],
+   [
+    "G1"
+   ],
+   [
+    "a",
+    "1",
+    "1"
+   ],
+   [
+    "b",
+    "2",
+    "3"
+   ],
+   [
+    "Subtotal",
+    "3"
+   ],
+   [
+    "G2"
+   ],
+   [
+    "c",
+    "3",
+    "3"
+   ],
+   [
+    "d",
+    "4",
+    "7"
+   ],
+   [
+    "e",
+    "5",
+    "12"
+   ],
+   [
+    "Subtotal",
+    "12"
+   ],
+   [
+    "Grand total",
+    "15"
+   ],
+   [
+    "After the block",
+    "15",
+    "gone"
+   ]
+  ],
+  "Bal": [
+   [
+    "Memo",
+    "Amount",
+    "Balance"
+   ],
+   [
+    "Opening",
+    "100"
+   ],
+   [
+    "m1",
+    "10",
+    "110"
+   ],
+   [
+    "m2",
+    "-5",
+    "105"
+   ],
+   [
+    "m3",
+    "20",
+    "125"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "Groups",
+   "xpath": "//s:c[@r='B6']/s:f[.='SUM(B4:B5)']",
+   "about": "the first subtotal covers its own items"
+  },
+  {
+   "sheet": "Groups",
+   "xpath": "//s:c[@r='B11']/s:f[.='SUM(B8:B10)']",
+   "about": "the second subtotal covers its own items"
+  },
+  {
+   "sheet": "Groups",
+   "xpath": "//s:c[@r='B13']/s:f[.='SUM(B12:B12)']",
+   "about": "a range partly in the deleted rows is clipped"
+  },
+  {
+   "sheet": "Groups",
+   "xpath": "//s:c[@r='C13']/s:f[.='IFERROR(#REF!,\"gone\")']",
+   "about": "a reference into deleted rows is #REF!"
+  },
+  {
+   "sheet": "Groups",
+   "xpath": "//s:c[@r='B12']/s:f[.='SUMIF(A3:A11,\"Subtotal\",B3:B11)']",
+   "about": "the grand total covers every group"
+  },
+  {
+   "sheet": "Bal",
+   "xpath": "//s:c[@r='C4']/s:f[.='C3+B4']",
+   "about": "a relative reference moves down with each copy, as when Excel fills a formula down"
+  },
+  {
+   "sheet": "Bal",
+   "xpath": "//s:c[@r='C5']/s:f[.='C4+B5']",
+   "about": "the third copy follows the second"
+  }
+ ],
+ "expect_raw": {
+  "Groups": [
+   [
+    "Groups"
+   ],
+   [
+    "Name",
+    "Qty",
+    "Running"
+   ],
+   [
+    "G1"
+   ],
+   [
+    "a",
+    "1"
+   ],
+   [
+    "b",
+    "2"
+   ],
+   [
+    "Subtotal"
+   ],
+   [
+    "G2"
+   ],
+   [
+    "c",
+    "3"
+   ],
+   [
+    "d",
+    "4"
+   ],
+   [
+    "e",
+    "5"
+   ],
+   [
+    "Subtotal"
+   ],
+   [
+    "Grand total"
+   ],
+   [
+    "After the block"
+   ]
+  ],
+  "Bal": [
+   [
+    "Memo",
+    "Amount",
+    "Balance"
+   ],
+   [
+    "Opening",
+    "100"
+   ],
+   [
+    "m1",
+    "10"
+   ],
+   [
+    "m2",
+    "-5"
+   ],
+   [
+    "m3",
+    "20"
+   ]
+  ]
+ }
+}

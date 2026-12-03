@@ -1,0 +1,21 @@
+{
+  "kind": "docx",
+  "about": "Tables: a header row repeated on each page and shaded, cells merged across and down, column widths, borders, cell alignment.",
+  "blocks": [
+    {"type": "table", "header_rows": 1, "repeat_header": true, "header_shading": "D9E2F3", "borders": true,
+     "widths": [2.0, 1.5, 1.5],
+     "rows": [["Region", "Q1", "Q2"], ["North", "10", "12"], ["South", "7", "9"], ["Total", "17", "21"]],
+     "merges": [{"from": [1, 0], "to": [2, 0], "text": "North and South"}, {"from": [3, 1], "to": [3, 2], "text": "38"}],
+     "cell_align": {"1,1": "center"},
+     "read_as": [["Region", "Q1", "Q2"], ["North and South", "10", "12"], ["", "7", "9"], ["Total", "38", ""]]}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:trPr/w:tblHeader", "about": "repeat header row"},
+    {"part": "word/document.xml", "xpath": "//w:tcPr/w:shd[@w:fill='D9E2F3']", "about": "header shading"},
+    {"part": "word/document.xml", "xpath": "//w:tcPr/w:gridSpan[@w:val='2']", "about": "cells merged across"},
+    {"part": "word/document.xml", "xpath": "//w:tcPr/w:vMerge", "min": 2, "about": "cells merged down"},
+    {"part": "word/document.xml", "xpath": "//w:tblGrid/w:gridCol[@w:w='2880']", "about": "2-inch first column"},
+    {"part": "word/document.xml", "xpath": "//w:tblPr/w:tblBorders/w:insideH | //w:tblPr/w:tblStyle", "about": "borders"},
+    {"part": "word/document.xml", "xpath": "//w:tcPr/w:vAlign | //w:tc/w:p/w:pPr/w:jc[@w:val='center']", "about": "cell alignment"}
+  ]
+}

@@ -1,0 +1,253 @@
+{
+ "kind": "fill",
+ "target": "xlsx",
+ "about": "What must follow the rows: an Excel table, a validation, a conditional format, defined names, a link and a merged cell below the loop, with a cross-sheet formula.",
+ "template": {
+  "kind": "xlsx",
+  "names": [
+   {
+    "name": "Amounts",
+    "ref": "Orders!$C$4:$C$4"
+   },
+   {
+    "name": "GrandTotal",
+    "ref": "Orders!$C$5"
+   }
+  ],
+  "sheets": [
+   {
+    "name": "Orders",
+    "tables": [
+     {
+      "range": "A3:C4",
+      "name": "OrdersTable",
+      "style": "Table Style Medium 2",
+      "columns": [
+       "Order",
+       "Customer",
+       "Amount"
+      ]
+     }
+    ],
+    "validations": [
+     {
+      "range": "C4",
+      "type": "whole",
+      "min": 0,
+      "max": 100000
+     }
+    ],
+    "cond_formats": [
+     {
+      "range": "C4",
+      "type": "cell",
+      "op": ">",
+      "value": "1000",
+      "font_color": "9C0006",
+      "fill": "FFC7CE"
+     }
+    ],
+    "merges": [
+     "A1:C1",
+     "A6:C6"
+    ],
+    "rows": [
+     [
+      {
+       "v": "{{title}}"
+      }
+     ],
+     [],
+     [
+      {
+       "v": "Order"
+      },
+      {
+       "v": "Customer"
+      },
+      {
+       "v": "Amount"
+      }
+     ],
+     [
+      {
+       "v": "{{#orders}}{{no}}"
+      },
+      {
+       "v": "{{customer}}"
+      },
+      {
+       "v": "{{amount}}",
+       "fmt": "#,##0.00"
+      },
+      {
+       "v": "{{/orders}}"
+      }
+     ],
+     [
+      {
+       "v": "Total"
+      },
+      null,
+      {
+       "f": "SUM(C4:C4)",
+       "v": 0,
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      {
+       "v": "Merged footer {{footer}}"
+      }
+     ]
+    ]
+   },
+   {
+    "name": "Summary",
+    "rows": [
+     [
+      {
+       "v": "Grand total"
+      },
+      {
+       "f": "Orders!C5*1",
+       "v": 0,
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "data": {
+  "title": "Orders",
+  "footer": "ok",
+  "orders": [
+   {
+    "no": "A-1",
+    "customer": "شركة النور",
+    "amount": 500
+   },
+   {
+    "no": "A-2",
+    "customer": "Smith & Co",
+    "amount": 1500.5
+   },
+   {
+    "no": "A-3",
+    "customer": "Omar",
+    "amount": 20
+   }
+  ]
+ },
+ "expect": {
+  "Orders": [
+   [
+    "Orders"
+   ],
+   [
+    "Order",
+    "Customer",
+    "Amount"
+   ],
+   [
+    "A-1",
+    "شركة النور",
+    "500.00"
+   ],
+   [
+    "A-2",
+    "Smith & Co",
+    "1,500.50"
+   ],
+   [
+    "A-3",
+    "Omar",
+    "20.00"
+   ],
+   [
+    "Total",
+    "2,020.50"
+   ],
+   [
+    "Merged footer ok"
+   ]
+  ],
+  "Summary": [
+   [
+    "Grand total",
+    "2,020.50"
+   ]
+  ]
+ },
+ "expect_raw": {
+  "Orders": [
+   [
+    "Orders"
+   ],
+   [
+    "Order",
+    "Customer",
+    "Amount"
+   ],
+   [
+    "A-1",
+    "شركة النور",
+    "500.00"
+   ],
+   [
+    "A-2",
+    "Smith & Co",
+    "1,500.50"
+   ],
+   [
+    "A-3",
+    "Omar",
+    "20.00"
+   ],
+   [
+    "Total"
+   ],
+   [
+    "Merged footer ok"
+   ]
+  ],
+  "Summary": [
+   [
+    "Grand total"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "part": "xl/tables/*.xml",
+   "xpath": "//s:table[@ref='A3:C6']",
+   "about": "the table covers the header and every copy"
+  },
+  {
+   "sheet": "Orders",
+   "xpath": "//s:dataValidation[@sqref='C4:C6']",
+   "about": "the validation covers every copy"
+  },
+  {
+   "sheet": "Orders",
+   "xpath": "//s:conditionalFormatting[@sqref='C4:C6']",
+   "about": "the conditional format covers every copy"
+  },
+  {
+   "sheet": "Orders",
+   "xpath": "//s:mergeCell[@ref='A8:C8']",
+   "about": "the merged footer moved below the copies"
+  },
+  {
+   "sheet": "Orders",
+   "xpath": "//s:mergeCell[@ref='A1:C1']",
+   "about": "the merged title stayed"
+  },
+  {
+   "sheet": "Summary",
+   "xpath": "//s:f[.='Orders!C7*1']",
+   "about": "a formula on another sheet follows the moved total"
+  }
+ ]
+}

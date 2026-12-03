@@ -1,0 +1,412 @@
+{
+ "kind": "xlsx",
+ "features": [
+  "table",
+  "hyperlink-external",
+  "hyperlink-internal",
+  "data-validation",
+  "conditional-formatting",
+  "comments",
+  "defined-names"
+ ],
+ "about": "An Excel table (ListObject) with header row, banded style and filter buttons; an external and an internal hyperlink; a list dropdown and a whole-number range validation; a cell-value conditional format (red text on pink above 100) and a three-color scale; a comment (note); and two defined names. Comments are not part of what Fetlar reads.",
+ "sheets": [
+  {
+   "name": "Data",
+   "cols": [
+    {
+     "width": 22
+    },
+    {
+     "width": 8
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 4
+    },
+    {
+     "width": 8
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "Item"
+     },
+     {
+      "v": "Qty"
+     },
+     {
+      "v": "Status"
+     },
+     {
+      "v": null
+     },
+     {
+      "v": "Score"
+     }
+    ],
+    [
+     {
+      "v": "Widget"
+     },
+     {
+      "v": 120,
+      "comment": "Check stock level before the next order"
+     },
+     {
+      "v": "Open"
+     },
+     {
+      "v": null
+     },
+     {
+      "v": 10
+     }
+    ],
+    [
+     {
+      "v": "Gadget"
+     },
+     {
+      "v": 45
+     },
+     {
+      "v": "Closed"
+     },
+     {
+      "v": null
+     },
+     {
+      "v": 35
+     }
+    ],
+    [
+     {
+      "v": "Bracket"
+     },
+     {
+      "v": 300
+     },
+     {
+      "v": "Open"
+     },
+     {
+      "v": null
+     },
+     {
+      "v": 90
+     }
+    ],
+    [
+     {
+      "v": "Bolt"
+     },
+     {
+      "v": 8
+     },
+     {
+      "v": "Closed"
+     },
+     {
+      "v": null
+     },
+     {
+      "v": 20
+     }
+    ],
+    [
+     {
+      "v": "Nut"
+     },
+     {
+      "v": 76
+     },
+     {
+      "v": "Open"
+     },
+     {
+      "v": null
+     },
+     {
+      "v": 60
+     }
+    ],
+    [],
+    [
+     {
+      "v": "Example site",
+      "link": {
+       "url": "https://example.com/"
+      }
+     }
+    ],
+    [
+     {
+      "v": "Go to Notes",
+      "link": {
+       "sheet": "Notes",
+       "cell": "A1"
+      }
+     }
+    ],
+    [],
+    [
+     {
+      "v": "Pick a status"
+     },
+     {
+      "v": "Open"
+     }
+    ],
+    [
+     {
+      "v": "Whole number 1 to 100"
+     },
+     {
+      "v": 50
+     }
+    ]
+   ],
+   "tables": [
+    {
+     "range": "A1:C6",
+     "name": "Orders",
+     "style": "Table Style Medium 9",
+     "columns": [
+      "Item",
+      "Qty",
+      "Status"
+     ]
+    }
+   ],
+   "validations": [
+    {
+     "range": "B11",
+     "type": "list",
+     "source": [
+      "Open",
+      "Closed",
+      "Pending"
+     ]
+    },
+    {
+     "range": "B12",
+     "type": "whole",
+     "min": 1,
+     "max": 100,
+     "error": "Enter a whole number from 1 to 100"
+    }
+   ],
+   "cond_formats": [
+    {
+     "range": "B2:B6",
+     "type": "cell",
+     "op": ">",
+     "value": 100,
+     "font_color": "9C0006",
+     "fill": "FFC7CE"
+    },
+    {
+     "range": "E2:E6",
+     "type": "color_scale",
+     "colors": [
+      "F8696B",
+      "FFEB84",
+      "63BE7B"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Notes",
+   "cols": [
+    {
+     "width": 18
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "Tax rate"
+     },
+     {
+      "v": 0.15,
+      "fmt": "0%"
+     }
+    ],
+    [
+     {
+      "v": "Back to Data",
+      "link": {
+       "sheet": "Data",
+       "cell": "A1"
+      }
+     }
+    ]
+   ]
+  }
+ ],
+ "names": [
+  {
+   "name": "TaxRate",
+   "ref": "=Notes!$B$1"
+  },
+  {
+   "name": "Quantities",
+   "ref": "=Data!$B$2:$B$6"
+  }
+ ],
+ "expect": {
+  "Data": [
+   [
+    "Item",
+    "Qty",
+    "Status",
+    "Score"
+   ],
+   [
+    "Widget",
+    "120",
+    "Open",
+    "10"
+   ],
+   [
+    "Gadget",
+    "45",
+    "Closed",
+    "35"
+   ],
+   [
+    "Bracket",
+    "300",
+    "Open",
+    "90"
+   ],
+   [
+    "Bolt",
+    "8",
+    "Closed",
+    "20"
+   ],
+   [
+    "Nut",
+    "76",
+    "Open",
+    "60"
+   ],
+   [
+    "Example site"
+   ],
+   [
+    "Go to Notes"
+   ],
+   [
+    "Pick a status",
+    "Open"
+   ],
+   [
+    "Whole number 1 to 100",
+    "50"
+   ]
+  ],
+  "Notes": [
+   [
+    "Tax rate",
+    "15%"
+   ],
+   [
+    "Back to Data"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "Data",
+   "xpath": "//s:tableParts/s:tablePart",
+   "about": "sheet points to its table"
+  },
+  {
+   "part": "xl/tables/*.xml",
+   "xpath": "//s:table[@ref='A1:C6']",
+   "about": "table covers header and five rows"
+  },
+  {
+   "part": "xl/tables/*.xml",
+   "xpath": "//s:table[not(@headerRowCount='0')]/s:tableColumns[count(s:tableColumn)=3]/s:tableColumn[@name='Item']",
+   "about": "table has a header row and three named columns"
+  },
+  {
+   "part": "xl/tables/*.xml",
+   "xpath": "//s:table/s:tableStyleInfo[@name='TableStyleMedium9' and (@showRowStripes='1' or @showRowStripes='true')]",
+   "about": "table style with banded rows"
+  },
+  {
+   "part": "xl/tables/*.xml",
+   "xpath": "//s:table/s:autoFilter[@ref='A1:C6']",
+   "about": "table filter buttons"
+  },
+  {
+   "sheet": "Data",
+   "xpath": "//s:hyperlink[@ref='A8']",
+   "about": "external hyperlink on A8"
+  },
+  {
+   "part": "xl/worksheets/_rels/*.rels",
+   "xpath": "//rel:Relationship[@TargetMode='External' and @Target='https://example.com/']",
+   "about": "external hyperlink target"
+  },
+  {
+   "sheet": "Data",
+   "xpath": "//s:hyperlink[@ref='A9' and contains(@location,'Notes') and contains(@location,'A1')]",
+   "about": "internal hyperlink to Notes!A1"
+  },
+  {
+   "sheet": "Notes",
+   "xpath": "//s:hyperlink[@ref='A2' and contains(@location,'Data')]",
+   "about": "internal hyperlink back to Data"
+  },
+  {
+   "sheet": "Data",
+   "xpath": "//s:dataValidation[@type='list' and (@sqref='B11' or @sqref='B11:B11') and contains(s:formula1,'Open') and contains(s:formula1,'Pending')]",
+   "about": "dropdown list of statuses"
+  },
+  {
+   "sheet": "Data",
+   "xpath": "//s:dataValidation[@type='whole' and (@sqref='B12' or @sqref='B12:B12') and (@operator='between' or not(@operator)) and s:formula1='1' and s:formula2='100']",
+   "about": "whole number between 1 and 100"
+  },
+  {
+   "sheet": "Data",
+   "xpath": "//s:conditionalFormatting[@sqref='B2:B6']/s:cfRule[@type='cellIs' and @operator='greaterThan' and s:formula='100' and @dxfId]",
+   "about": "cell value rule > 100"
+  },
+  {
+   "part": "xl/styles.xml",
+   "xpath": "//s:dxfs/s:dxf[s:font/s:color[substring(@rgb,3)='9C0006'] and s:fill/s:patternFill/s:bgColor[substring(@rgb,3)='FFC7CE']]",
+   "about": "the rule's format: dark red text on pink"
+  },
+  {
+   "sheet": "Data",
+   "xpath": "//s:conditionalFormatting[@sqref='E2:E6']/s:cfRule[@type='colorScale']/s:colorScale[count(s:cfvo)=3 and count(s:color)=3]",
+   "about": "three color scale"
+  },
+  {
+   "part": "xl/*omment*.xml",
+   "xpath": "//s:comment[@ref='B2' and contains(.,'Check stock level')]",
+   "about": "comment on B2"
+  },
+  {
+   "part": "xl/workbook.xml",
+   "xpath": "//s:definedName[@name='TaxRate' and contains(.,'Notes') and contains(.,'$B$1')]",
+   "about": "defined name TaxRate"
+  },
+  {
+   "part": "xl/workbook.xml",
+   "xpath": "//s:definedName[@name='Quantities' and contains(.,'$B$2:$B$6')]",
+   "about": "defined name Quantities"
+  }
+ ]
+}

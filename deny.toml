@@ -1,0 +1,75 @@
+# cargo-deny configuration: licences, security advisories, banned crates and sources.
+# Run locally with `cargo deny check` (install: `cargo install --locked cargo-deny`).
+# CI runs it on every push and pull request (.github/workflows/ci.yml, job `deny`).
+
+[graph]
+# Check the dependency graph for every platform we ship a binary for, so that
+# platform-only crates (windows-sys, libc, ...) are covered wherever we run.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+# Known vulnerabilities (RustSec) always fail the check.
+# cargo-deny has no "warn" level for unmaintained crates, only a scope: an unmaintained
+# crate we depend on directly fails the check (we chose it and can replace it); one deeper
+# in the tree does not. The weekly audit workflow (.github/workflows/audit.yml) runs
+# cargo-audit, which reports unmaintained crates anywhere in the tree as warnings.
+db-urls = ["https://github.com/rustsec/advisory-db"]
+unmaintained = "workspace"
+unsound = "workspace"
+yanked = "warn"
+ignore = []
+
+[licenses]
+# Permissive licences only. Anything else (copyleft, unknown, missing) fails the check.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "MIT-0",
+    "0BSD",
+    "Unlicense",
+]
+confidence-threshold = 0.8
+# The list above is policy, not inventory: a licence nobody uses yet is fine.
+unused-allowed-license = "allow"
+exceptions = []
+
+[licenses.private]
+# The workspace crates themselves are Apache-2.0 and checked like any other crate.
+ignore = false
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

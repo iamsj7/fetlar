@@ -1,0 +1,4 @@
+# Test fixtures are compared byte for byte: never convert their line endings (Windows checkouts would add \r).
+crates/fetlar/tests/fixtures/** -text
+# Text the binary embeds (include_str!) must be the same on every platform.
+cli/src/mcp_format/*.md text eol=lf

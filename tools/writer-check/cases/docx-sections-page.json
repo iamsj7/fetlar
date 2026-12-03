@@ -1,0 +1,17 @@
+{
+  "kind": "docx",
+  "about": "Page setup: A4 portrait with custom margins, then a landscape section in two columns.",
+  "sections": [
+    {"page": "A4", "orientation": "portrait", "margins": {"top": 1.0, "bottom": 1.0, "left": 1.25, "right": 1.25},
+     "blocks": [{"type": "paragraph", "text": "Portrait A4 page."}]},
+    {"page": "A4", "orientation": "landscape", "columns": 2,
+     "blocks": [{"type": "paragraph", "text": "Landscape page in two columns."}]}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:pgSz[@w:w='11906' and @w:h='16838']", "about": "A4 portrait"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:pgSz[@w:w='16838' and @w:h='11906' and @w:orient='landscape']", "about": "A4 landscape"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:pgMar[@w:left='1800' and @w:right='1800' and @w:top='1440']", "about": "margins 1.25 / 1 inch"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:cols[@w:num='2']", "about": "two columns"},
+    {"part": "word/document.xml", "xpath": "count(//w:sectPr)", "min": 2, "about": "two sections"}
+  ]
+}

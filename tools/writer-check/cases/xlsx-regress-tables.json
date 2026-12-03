@@ -1,0 +1,113 @@
+{
+ "kind": "xlsx",
+ "about": "A table whose column names look like numbers (the header cells are text), and a conditional format that compares to text with quotes in it.",
+ "sheets": [
+  {
+   "name": "Numbers",
+   "tables": [
+    {
+     "range": "A1:C4",
+     "name": "Counts",
+     "style": "Table Style Medium 2",
+     "columns": [
+      "1",
+      "2",
+      "3"
+     ]
+    }
+   ],
+   "cond_formats": [
+    {
+     "range": "C2:C4",
+     "type": "cell",
+     "op": "=",
+     "value": "say \"hi\"",
+     "font_color": "9C0006",
+     "fill": "FFC7CE"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "1"
+     },
+     {
+      "v": "2"
+     },
+     {
+      "v": "3"
+     }
+    ],
+    [
+     {
+      "v": 10
+     },
+     {
+      "v": 20
+     },
+     {
+      "v": "say \"hi\""
+     }
+    ],
+    [
+     {
+      "v": 30
+     },
+     {
+      "v": 40
+     },
+     {
+      "v": "plain"
+     }
+    ],
+    [
+     {
+      "v": 50
+     },
+     {
+      "v": 60
+     },
+     {
+      "v": "other"
+     }
+    ]
+   ]
+  }
+ ],
+ "expect": {
+  "Numbers": [
+   [
+    "1",
+    "2",
+    "3"
+   ],
+   [
+    "10",
+    "20",
+    "say \"hi\""
+   ],
+   [
+    "30",
+    "40",
+    "plain"
+   ],
+   [
+    "50",
+    "60",
+    "other"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "part": "xl/tables/*.xml",
+   "xpath": "//s:table/s:tableColumns/s:tableColumn[@name='2']",
+   "about": "numeric-looking column name"
+  },
+  {
+   "sheet": "Numbers",
+   "xpath": "//s:cfRule[@type='cellIs' and s:formula='\"say \"\"hi\"\"\"']",
+   "about": "text with doubled quotes"
+  }
+ ]
+}

@@ -1,0 +1,34 @@
+name: Bug report
+description: Fetlar read, wrote or compared a file wrongly, or failed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems (a crash, hang or memory blow-up on a crafted file) go to SECURITY.md, not here.
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      description: Output of `fetlar --version`, and your operating system
+      placeholder: "fetlar 0.6.0, macOS 26"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: What you ran
+      render: sh
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: What you got, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: A file that shows it
+      description: Attach the file (remove anything private), or describe how it was made (program, version, features used).

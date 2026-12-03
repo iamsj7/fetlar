@@ -1,0 +1,19 @@
+{
+  "kind": "docx",
+  "about": "Headers and footers: a different first page, a default header, and a footer with 'Page X of Y' fields.",
+  "headers": {"first": "Cover header", "default": "Annual Report 2026"},
+  "footers": {"default": [{"text": "Page "}, {"field": "PAGE"}, {"text": " of "}, {"field": "NUMPAGES"}]},
+  "blocks": [
+    {"type": "paragraph", "text": "First page."},
+    {"type": "page_break"},
+    {"type": "paragraph", "text": "Second page."}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:titlePg[not(@w:val) or @w:val='1' or @w:val='true']", "about": "different first page"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:headerReference[@w:type='first']", "about": "first-page header"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:headerReference[@w:type='default']", "about": "default header"},
+    {"part": "word/document.xml", "xpath": "//w:sectPr/w:footerReference[@w:type='default']", "about": "default footer"},
+    {"part": "word/footer*.xml", "xpath": "//w:fldSimple[contains(@w:instr,'NUMPAGES')] | //w:instrText[contains(.,'NUMPAGES')]", "about": "NUMPAGES field"},
+    {"part": "word/footer*.xml", "xpath": "//w:fldSimple[contains(@w:instr,'PAGE') and not(contains(@w:instr,'NUMPAGES'))] | //w:instrText[contains(.,'PAGE') and not(contains(.,'NUMPAGES'))]", "about": "PAGE field"}
+  ]
+}

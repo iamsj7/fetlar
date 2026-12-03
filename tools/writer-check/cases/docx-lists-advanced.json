@@ -1,0 +1,26 @@
+{
+  "kind": "docx",
+  "about": "Lists: a named legal list (1, 1.1, 1.1.1), a restart of a numbered list, Arabic letters in an Arabic multilevel list, and bullets inside numbering.",
+  "lists": {"legal": {"legal": true}},
+  "blocks": [
+    {"type": "list_item", "ordered": true, "num_format": "legal", "level": 0, "text": "Scope"},
+    {"type": "list_item", "ordered": true, "num_format": "legal", "level": 1, "text": "Applies to staff"},
+    {"type": "list_item", "ordered": true, "num_format": "legal", "level": 2, "text": "Full time"},
+    {"type": "list_item", "ordered": true, "num_format": "legal", "level": 0, "text": "Terms"},
+    {"type": "paragraph", "text": "Now a plain list, then another that starts over."},
+    {"type": "list_item", "ordered": true, "level": 0, "text": "first"},
+    {"type": "list_item", "ordered": true, "level": 0, "text": "second"},
+    {"type": "list_item", "ordered": true, "level": 0, "text": "starts over", "list": 5},
+    {"type": "list_item", "ordered": true, "num_format": "arabicAlpha", "level": 0, "text": "الأول", "rtl": true},
+    {"type": "list_item", "ordered": true, "num_format": "arabicAlpha", "level": 1, "text": "الفرعي", "rtl": true},
+    {"type": "list_item", "ordered": true, "num_format": "arabicAlpha", "level": 0, "text": "الثاني", "rtl": true},
+    {"type": "list_item", "ordered": false, "level": 1, "text": "bullet level two"}
+  ],
+  "asserts": [
+    {"part": "word/numbering.xml", "xpath": "//w:lvl[@w:ilvl='2']/w:lvlText[@w:val='%1.%2.%3']", "about": "legal level three label"},
+    {"part": "word/numbering.xml", "xpath": "//w:lvl[@w:ilvl='1']/w:isLgl", "about": "legal numbering flag"},
+    {"part": "word/numbering.xml", "xpath": "//w:numFmt[@w:val='arabicAlpha']", "about": "Arabic letters"},
+    {"part": "word/numbering.xml", "xpath": "//w:lvlOverride/w:startOverride", "about": "restart"},
+    {"part": "word/numbering.xml", "xpath": "//w:lvl[@w:ilvl='0']/w:numFmt[@w:val='bullet']", "about": "bullets"}
+  ]
+}

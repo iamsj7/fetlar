@@ -1,0 +1,97 @@
+{
+ "kind": "fill",
+ "target": "docx",
+ "about": "A centered Arabic certificate with the name, the course, the date in both calendars and a serial number in Arabic-Indic digits.",
+ "template": {
+  "kind": "docx",
+  "rtl": true,
+  "blocks": [
+   {
+    "type": "heading",
+    "level": 1,
+    "text": "شهادة إتمام دورة",
+    "align": "center",
+    "rtl": true
+   },
+   {
+    "type": "paragraph",
+    "align": "center",
+    "rtl": true,
+    "text": "تشهد {{org}} بأن"
+   },
+   {
+    "type": "paragraph",
+    "align": "center",
+    "rtl": true,
+    "runs": [
+     {
+      "text": "{{student}}",
+      "bold": true,
+      "size": 28
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "align": "center",
+    "rtl": true,
+    "text": "قد أتم بنجاح دورة {{course}} بتقدير {{grade}} بتاريخ {{date | hijri:\"d mmmm yyyy\"}} هـ"
+   },
+   {
+    "type": "paragraph",
+    "align": "center",
+    "rtl": true,
+    "text": "رقم الشهادة: {{serial | digits:\"arabic\"}}"
+   }
+  ]
+ },
+ "data": {
+  "org": "أكاديمية المستقبل",
+  "student": "فاطمة بنت أحمد الزهراني",
+  "course": "الذكاء الاصطناعي",
+  "grade": "ممتاز",
+  "date": "2026-03-01",
+  "serial": 2026001
+ },
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "شهادة إتمام دورة"
+  },
+  {
+   "type": "paragraph",
+   "text": "تشهد أكاديمية المستقبل بأن"
+  },
+  {
+   "type": "paragraph",
+   "text": "فاطمة بنت أحمد الزهراني"
+  },
+  {
+   "type": "paragraph",
+   "text": "قد أتم بنجاح دورة الذكاء الاصطناعي بتقدير ممتاز بتاريخ 12 رمضان 1447 هـ"
+  },
+  {
+   "type": "paragraph",
+   "text": "رقم الشهادة: ٢٠٢٦٠٠١"
+  }
+ ],
+ "asserts": [
+  {
+   "part": "word/document.xml",
+   "xpath": "count(//w:p[w:pPr/w:jc[@w:val='center']])",
+   "min": 4,
+   "about": "centered paragraphs kept"
+  },
+  {
+   "part": "word/document.xml",
+   "xpath": "//w:r[w:rPr/w:b and w:rPr/w:bCs and w:rPr/w:rtl]/w:t[contains(.,'فاطمة')]",
+   "about": "the bold name is bold in Arabic too (bCs)"
+  },
+  {
+   "part": "word/document.xml",
+   "xpath": "not(contains(string(.), '{{'))",
+   "about": "no placeholder left"
+  }
+ ]
+}

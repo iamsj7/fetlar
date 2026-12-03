@@ -1,0 +1,251 @@
+{
+ "kind": "xlsx",
+ "features": [
+  "number-format",
+  "fraction",
+  "arabic-locale-format",
+  "hijri-calendar",
+  "arabic-indic-digits"
+ ],
+ "about": "Formats that need more than a format string: fractions, Arabic month and day names ([$-401], [$-ar-SA]), Hijri calendar (B2 and [$-1060401]) and Arabic-Indic digits ([$-2000401]). Expected text is what Excel itself displays (read from Excel with AppleScript; the Hijri date follows Excel's Kuwaiti algorithm, which puts 1 March 2026 on 13 Ramadan 1447). Informational for the content check: Fetlar's reader does not reproduce these yet (reader gaps, see README), so the judgement here is that the writer keeps the format codes exactly, in the file and in Excel's copy.",
+ "sheets": [
+  {
+   "name": "Locale formats",
+   "cols": [
+    {
+     "width": 34
+    },
+    {
+     "width": 40
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "Description",
+      "style": {
+       "font": {
+        "bold": true
+       }
+      }
+     },
+     {
+      "v": "Value",
+      "style": {
+       "font": {
+        "bold": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Fraction fixed denominator"
+     },
+     {
+      "v": 3.75,
+      "fmt": "# ?/4"
+     }
+    ],
+    [
+     {
+      "v": "Fraction up to two digits"
+     },
+     {
+      "v": 0.3333333,
+      "fmt": "# ??/??"
+     }
+    ],
+    [
+     {
+      "v": "Arabic month and day names"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "[$-401]dddd d mmmm yyyy",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Arabic locale code by name"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "[$-ar-SA]dddd d mmmm yyyy",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Hijri date (B2 calendar)"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "B2dd/mm/yyyy",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Hijri date with locale code"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "[$-1060401]dd/mm/yyyy",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Hijri with month names"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "[$-1060401]dddd d mmmm yyyy",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Arabic-Indic digits"
+     },
+     {
+      "v": 1234,
+      "fmt": "[$-2000401]0"
+     }
+    ],
+    [
+     {
+      "v": "Arabic-Indic digits with separators"
+     },
+     {
+      "v": 1234567.891,
+      "fmt": "[$-2000401]#,##0.00"
+     }
+    ],
+    [
+     {
+      "v": "Arabic-Indic digits in a date"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "[$-2000401]dd/mm/yyyy",
+      "t": "date"
+     }
+    ]
+   ]
+  }
+ ],
+ "expect": {
+  "Locale formats": [
+   [
+    "Description",
+    "Value"
+   ],
+   [
+    "Fraction fixed denominator",
+    "3 3/4"
+   ],
+   [
+    "Fraction up to two digits",
+    "1/3"
+   ],
+   [
+    "Arabic month and day names",
+    "الأحد 1 مارس 2026"
+   ],
+   [
+    "Arabic locale code by name",
+    "الأحد 1 مارس 2026"
+   ],
+   [
+    "Hijri date (B2 calendar)",
+    "13/09/1447"
+   ],
+   [
+    "Hijri date with locale code",
+    "13/09/1447"
+   ],
+   [
+    "Hijri with month names",
+    "الأحد 13 رمضان 1447"
+   ],
+   [
+    "Arabic-Indic digits",
+    "١٢٣٤"
+   ],
+   [
+    "Arabic-Indic digits with separators",
+    "١,٢٣٤,٥٦٧.٨٩"
+   ],
+   [
+    "Arabic-Indic digits in a date",
+    "٠١/٠٣/٢٠٢٦"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "Locale formats",
+   "cell": "B2",
+   "xpath": "//s:numFmt[@formatCode='# ?/4']",
+   "about": "Fraction fixed denominator: number format # ?/4"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B3",
+   "xpath": "//s:numFmt[@formatCode='# ??/??']",
+   "about": "Fraction up to two digits: number format # ??/??"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B4",
+   "xpath": "//s:numFmt[@formatCode='[$-401]dddd d mmmm yyyy']",
+   "about": "Arabic month and day names: number format [$-401]dddd d mmmm yyyy"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B5",
+   "xpath": "//s:numFmt[@formatCode='[$-401]dddd d mmmm yyyy']",
+   "about": "Arabic locale code by name: number format [$-ar-SA]dddd d mmmm yyyy"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B6",
+   "xpath": "//s:numFmt[@formatCode='B2dd/mm/yyyy']",
+   "about": "Hijri date (B2 calendar): number format B2dd/mm/yyyy"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B7",
+   "xpath": "//s:numFmt[@formatCode='[$-1060401]dd/mm/yyyy']",
+   "about": "Hijri date with locale code: number format [$-1060401]dd/mm/yyyy"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B8",
+   "xpath": "//s:numFmt[@formatCode='[$-1060401]dddd d mmmm yyyy']",
+   "about": "Hijri with month names: number format [$-1060401]dddd d mmmm yyyy"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B9",
+   "xpath": "//s:numFmt[@formatCode='[$-2000401]0']",
+   "about": "Arabic-Indic digits: number format [$-2000401]0"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B10",
+   "xpath": "//s:numFmt[@formatCode='[$-2000401]#,##0.00']",
+   "about": "Arabic-Indic digits with separators: number format [$-2000401]#,##0.00"
+  },
+  {
+   "sheet": "Locale formats",
+   "cell": "B11",
+   "xpath": "//s:numFmt[@formatCode='[$-2000401]dd/mm/yyyy']",
+   "about": "Arabic-Indic digits in a date: number format [$-2000401]dd/mm/yyyy"
+  }
+ ],
+ "informational": true
+}

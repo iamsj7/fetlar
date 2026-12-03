@@ -1,0 +1,20 @@
+{
+  "kind": "docx",
+  "about": "Links and notes: an external hyperlink, a bookmark with an internal link to it, a footnote and an endnote.",
+  "blocks": [
+    {"type": "paragraph", "runs": [{"text": "Visit "}, {"text": "the website", "link": "https://example.com/report"}, {"text": "."}]},
+    {"type": "paragraph", "runs": [{"text": "See "}, {"text": "the appendix", "link": "#appendix"}, {"text": " for details."}]},
+    {"type": "paragraph", "runs": [{"text": "A claim that needs a source", "footnote": "Source: national statistics, 2026."}, {"text": " and a remark", "endnote": "An endnote remark."}, {"text": "."}], "read_as": "A claim that needs a source[^1] and a remark[^2].", "about": "Fetlar reads a note reference as [^n]"},
+    {"type": "heading", "level": 1, "text": "Appendix", "bookmark": "appendix"}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:hyperlink[@r:id]", "about": "external hyperlink"},
+    {"part": "word/_rels/document.xml.rels", "xpath": "//rel:Relationship[@TargetMode='External' and @Target='https://example.com/report']", "about": "hyperlink target"},
+    {"part": "word/document.xml", "xpath": "//w:hyperlink[@w:anchor='appendix']", "about": "internal link"},
+    {"part": "word/document.xml", "xpath": "//w:bookmarkStart[@w:name='appendix']", "about": "bookmark"},
+    {"part": "word/document.xml", "xpath": "//w:footnoteReference", "about": "footnote reference"},
+    {"part": "word/footnotes.xml", "xpath": "//w:footnote[not(@w:type)]//w:t[contains(.,'national statistics')]", "about": "footnote text"},
+    {"part": "word/document.xml", "xpath": "//w:endnoteReference", "about": "endnote reference"},
+    {"part": "word/endnotes.xml", "xpath": "//w:endnote[not(@w:type)]//w:t[contains(.,'endnote remark')]", "about": "endnote text"}
+  ]
+}

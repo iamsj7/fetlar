@@ -1,0 +1,19 @@
+{
+  "kind": "docx",
+  "about": "Captions with SEQ fields, a cross-reference to a bookmark, a date field, a comment on a run, a symbol, a tab, a column and line break, a bookmark with a REF.",
+  "blocks": [
+    {"type": "paragraph", "style": "Caption", "runs": [{"text": "Figure ", "bookmark": "cap_one"}, {"field": "SEQ", "name": "Figure", "result": "1"}, {"text": ": Revenue"}], "read_as": "Figure 1: Revenue"},
+    {"type": "paragraph", "runs": [{"text": "See "}, {"field": "REF", "name": "cap_one", "result": "Figure 1"}, {"text": " on page "}, {"field": "PAGEREF", "name": "cap_one", "result": "1"}, {"text": "."}], "read_as": "See Figure 1 on page 1."},
+    {"type": "paragraph", "runs": [{"text": "Quoted: "}, {"field": "QUOTE", "instruction": "QUOTE \"fixed text\"", "result": "fixed text"}], "read_as": "Quoted: fixed text"},
+    {"type": "paragraph", "runs": [{"text": "A reviewed phrase", "comment": "Please check this figure.", "comment_author": "Reviewer", "comment_initials": "RV"}, {"text": " follows."}]},
+    {"type": "paragraph", "runs": [{"text": "a"}, {"tab": true}, {"text": "b"}, {"break": "line"}, {"text": "c"}, {"symbol": 61623, "symbol_font": "Symbol"}], "read_as": "a\tb\nc\u2022"}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:instrText[contains(.,'SEQ Figure')]", "about": "SEQ field"},
+    {"part": "word/document.xml", "xpath": "//w:instrText[contains(.,'REF cap_one')]", "about": "cross reference"},
+    {"part": "word/document.xml", "xpath": "//w:instrText[contains(.,'QUOTE')]", "about": "generic field"},
+    {"part": "word/document.xml", "xpath": "//w:commentRangeStart", "about": "comment range"},
+    {"part": "word/comments.xml", "xpath": "//w:comment[@w:author='Reviewer' and @w:initials='RV']//w:t[contains(.,'check this figure')]", "about": "comment text and author"},
+    {"part": "word/document.xml", "xpath": "//w:sym[@w:font='Symbol']", "about": "symbol"}
+  ]
+}

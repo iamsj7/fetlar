@@ -1,0 +1,139 @@
+{
+ "kind": "fill",
+ "target": "xlsx",
+ "generate": "xlsx_report",
+ "rows": 1000,
+ "about": "A right-to-left Excel report: a merged title, a row repeated for 1,000 items with a formula in each, and a total whose range grows with the rows.",
+ "template": {
+  "kind": "xlsx",
+  "sheets": [
+   {
+    "name": "Report",
+    "rtl": true,
+    "merges": [
+     "A1:E1"
+    ],
+    "cols": [
+     {
+      "width": 8
+     },
+     {
+      "width": 24
+     },
+     {
+      "width": 8
+     },
+     {
+      "width": 12
+     },
+     {
+      "width": 14
+     }
+    ],
+    "rows": [
+     [
+      {
+       "v": "{{title}}",
+       "bold": true
+      }
+     ],
+     [
+      {
+       "v": "الرقم",
+       "bold": true
+      },
+      {
+       "v": "الصنف",
+       "bold": true
+      },
+      {
+       "v": "الكمية",
+       "bold": true
+      },
+      {
+       "v": "السعر",
+       "bold": true
+      },
+      {
+       "v": "المبلغ",
+       "bold": true
+      }
+     ],
+     [
+      {
+       "v": "{{#items}}{{id}}"
+      },
+      {
+       "v": "{{name}}"
+      },
+      {
+       "v": "{{qty}}"
+      },
+      {
+       "v": "{{price}}",
+       "fmt": "#,##0.00"
+      },
+      {
+       "f": "C3*D3",
+       "v": 0,
+       "fmt": "#,##0.00"
+      },
+      {
+       "v": "{{/items}}"
+      }
+     ],
+     [
+      {
+       "v": "الإجمالي",
+       "bold": true
+      },
+      null,
+      null,
+      null,
+      {
+       "f": "SUM(E3:E3)",
+       "v": 0,
+       "fmt": "#,##0.00",
+       "bold": true
+      }
+     ],
+     [
+      {
+       "v": "أعدّه: {{who}}"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "Report",
+   "xpath": "//s:mergeCell[@ref='A1:E1']",
+   "about": "the merged title stays above the rows"
+  },
+  {
+   "sheet": "Report",
+   "xpath": "//s:sheetView[@rightToLeft='1' or @rightToLeft='true']",
+   "about": "right-to-left sheet kept"
+  },
+  {
+   "sheet": "Report",
+   "xpath": "count(//s:f)",
+   "min": 1001,
+   "about": "a formula per row plus the total"
+  },
+  {
+   "sheet": "Report",
+   "xpath": "//s:c[@r='E1003']/s:f[.='SUM(E3:E1002)']",
+   "about": "the total's range covers every copy"
+  },
+  {
+   "sheet": "Report",
+   "xpath": "count(//s:row)",
+   "min": 1004,
+   "max": 1004,
+   "about": "rows moved down by the copies"
+  }
+ ]
+}

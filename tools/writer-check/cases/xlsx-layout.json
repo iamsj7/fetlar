@@ -1,0 +1,1181 @@
+{
+ "kind": "xlsx",
+ "features": [
+  "freeze-panes",
+  "autofilter",
+  "hidden-rows-columns",
+  "outline-grouping",
+  "print-setup",
+  "print-titles",
+  "print-area",
+  "header-footer",
+  "page-breaks"
+ ],
+ "about": "Frozen panes (rows and columns, rows only, columns only), autofilter, a hidden row and column (Fetlar's reader leaves them out), grouped and nested outline rows, and print setup: landscape, A4, fit to one page wide, repeated header row, margins, print area, header and footer text with page-number codes, one horizontal and one vertical page break.",
+ "sheets": [
+  {
+   "name": "Panes both",
+   "cols": [
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "ID"
+     },
+     {
+      "v": "Region"
+     },
+     {
+      "v": "Q1"
+     },
+     {
+      "v": "Q2"
+     }
+    ],
+    [
+     {
+      "v": "R01"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 10
+     },
+     {
+      "v": 7
+     }
+    ],
+    [
+     {
+      "v": "R02"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 20
+     },
+     {
+      "v": 14
+     }
+    ],
+    [
+     {
+      "v": "R03"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 30
+     },
+     {
+      "v": 21
+     }
+    ],
+    [
+     {
+      "v": "R04"
+     },
+     {
+      "v": "North"
+     },
+     {
+      "v": 40
+     },
+     {
+      "v": 28
+     }
+    ],
+    [
+     {
+      "v": "R05"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 50
+     },
+     {
+      "v": 35
+     }
+    ],
+    [
+     {
+      "v": "R06"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 60
+     },
+     {
+      "v": 42
+     }
+    ],
+    [
+     {
+      "v": "R07"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 70
+     },
+     {
+      "v": 49
+     }
+    ]
+   ],
+   "freeze": [
+    1,
+    1
+   ]
+  },
+  {
+   "name": "Panes rows",
+   "cols": [
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "ID"
+     },
+     {
+      "v": "Region"
+     },
+     {
+      "v": "Q1"
+     },
+     {
+      "v": "Q2"
+     }
+    ],
+    [
+     {
+      "v": "R01"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 10
+     },
+     {
+      "v": 7
+     }
+    ],
+    [
+     {
+      "v": "R02"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 20
+     },
+     {
+      "v": 14
+     }
+    ],
+    [
+     {
+      "v": "R03"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 30
+     },
+     {
+      "v": 21
+     }
+    ],
+    [
+     {
+      "v": "R04"
+     },
+     {
+      "v": "North"
+     },
+     {
+      "v": 40
+     },
+     {
+      "v": 28
+     }
+    ],
+    [
+     {
+      "v": "R05"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 50
+     },
+     {
+      "v": 35
+     }
+    ],
+    [
+     {
+      "v": "R06"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 60
+     },
+     {
+      "v": 42
+     }
+    ],
+    [
+     {
+      "v": "R07"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 70
+     },
+     {
+      "v": 49
+     }
+    ]
+   ],
+   "freeze": [
+    2,
+    0
+   ]
+  },
+  {
+   "name": "Panes columns",
+   "cols": [
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "ID"
+     },
+     {
+      "v": "Region"
+     },
+     {
+      "v": "Q1"
+     },
+     {
+      "v": "Q2"
+     }
+    ],
+    [
+     {
+      "v": "R01"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 10
+     },
+     {
+      "v": 7
+     }
+    ],
+    [
+     {
+      "v": "R02"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 20
+     },
+     {
+      "v": 14
+     }
+    ],
+    [
+     {
+      "v": "R03"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 30
+     },
+     {
+      "v": 21
+     }
+    ],
+    [
+     {
+      "v": "R04"
+     },
+     {
+      "v": "North"
+     },
+     {
+      "v": 40
+     },
+     {
+      "v": 28
+     }
+    ],
+    [
+     {
+      "v": "R05"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 50
+     },
+     {
+      "v": 35
+     }
+    ],
+    [
+     {
+      "v": "R06"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 60
+     },
+     {
+      "v": 42
+     }
+    ],
+    [
+     {
+      "v": "R07"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 70
+     },
+     {
+      "v": 49
+     }
+    ]
+   ],
+   "freeze": [
+    0,
+    2
+   ]
+  },
+  {
+   "name": "Hidden and grouped",
+   "cols": [
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "ID"
+     },
+     {
+      "v": "Region"
+     },
+     {
+      "v": "Q1"
+     },
+     {
+      "v": "Q2"
+     }
+    ],
+    [
+     {
+      "v": "R01"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 10
+     },
+     {
+      "v": 7
+     }
+    ],
+    [
+     {
+      "v": "R02"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 20
+     },
+     {
+      "v": 14
+     }
+    ],
+    [
+     {
+      "v": "R03"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 30
+     },
+     {
+      "v": 21
+     }
+    ],
+    [
+     {
+      "v": "R04"
+     },
+     {
+      "v": "North"
+     },
+     {
+      "v": 40
+     },
+     {
+      "v": 28
+     }
+    ],
+    [
+     {
+      "v": "R05"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 50
+     },
+     {
+      "v": 35
+     }
+    ],
+    [
+     {
+      "v": "R06"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 60
+     },
+     {
+      "v": 42
+     }
+    ],
+    [
+     {
+      "v": "R07"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 70
+     },
+     {
+      "v": 49
+     }
+    ],
+    [
+     {
+      "v": "R08"
+     },
+     {
+      "v": "North"
+     },
+     {
+      "v": 80
+     },
+     {
+      "v": 56
+     }
+    ],
+    [
+     {
+      "v": "R09"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 90
+     },
+     {
+      "v": 63
+     }
+    ]
+   ],
+   "hidden_rows": [
+    4
+   ],
+   "hidden_cols": [
+    3
+   ],
+   "outline_rows": [
+    {
+     "from": 6,
+     "to": 8,
+     "level": 1
+    },
+    {
+     "from": 7,
+     "to": 7,
+     "level": 2
+    }
+   ],
+   "autofilter": "A1:D10"
+  },
+  {
+   "name": "Print",
+   "cols": [
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "ID"
+     },
+     {
+      "v": "Region"
+     },
+     {
+      "v": "Q1"
+     },
+     {
+      "v": "Q2"
+     }
+    ],
+    [
+     {
+      "v": "R01"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 10
+     },
+     {
+      "v": 7
+     }
+    ],
+    [
+     {
+      "v": "R02"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 20
+     },
+     {
+      "v": 14
+     }
+    ],
+    [
+     {
+      "v": "R03"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 30
+     },
+     {
+      "v": 21
+     }
+    ],
+    [
+     {
+      "v": "R04"
+     },
+     {
+      "v": "North"
+     },
+     {
+      "v": 40
+     },
+     {
+      "v": 28
+     }
+    ],
+    [
+     {
+      "v": "R05"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 50
+     },
+     {
+      "v": 35
+     }
+    ],
+    [
+     {
+      "v": "R06"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 60
+     },
+     {
+      "v": 42
+     }
+    ],
+    [
+     {
+      "v": "R07"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 70
+     },
+     {
+      "v": 49
+     }
+    ],
+    [
+     {
+      "v": "R08"
+     },
+     {
+      "v": "North"
+     },
+     {
+      "v": 80
+     },
+     {
+      "v": 56
+     }
+    ],
+    [
+     {
+      "v": "R09"
+     },
+     {
+      "v": "South"
+     },
+     {
+      "v": 90
+     },
+     {
+      "v": 63
+     }
+    ],
+    [
+     {
+      "v": "R10"
+     },
+     {
+      "v": "East"
+     },
+     {
+      "v": 100
+     },
+     {
+      "v": 70
+     }
+    ],
+    [
+     {
+      "v": "R11"
+     },
+     {
+      "v": "West"
+     },
+     {
+      "v": 110
+     },
+     {
+      "v": 77
+     }
+    ]
+   ],
+   "print": {
+    "orientation": "landscape",
+    "fit_width": true,
+    "paper": 9,
+    "repeat_rows": [
+     1,
+     1
+    ],
+    "margins": {
+     "left": 0.5,
+     "right": 0.5,
+     "top": 1.0,
+     "bottom": 1.0
+    },
+    "header": "&C&\"Arial,Bold\"Quarterly report",
+    "footer": "&LConfidential&CPage &P of &N&R&D",
+    "area": "A1:D12",
+    "h_breaks": [
+     6
+    ],
+    "v_breaks": [
+     2
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "Panes both": [
+   [
+    "ID",
+    "Region",
+    "Q1",
+    "Q2"
+   ],
+   [
+    "R01",
+    "South",
+    "10",
+    "7"
+   ],
+   [
+    "R02",
+    "East",
+    "20",
+    "14"
+   ],
+   [
+    "R03",
+    "West",
+    "30",
+    "21"
+   ],
+   [
+    "R04",
+    "North",
+    "40",
+    "28"
+   ],
+   [
+    "R05",
+    "South",
+    "50",
+    "35"
+   ],
+   [
+    "R06",
+    "East",
+    "60",
+    "42"
+   ],
+   [
+    "R07",
+    "West",
+    "70",
+    "49"
+   ]
+  ],
+  "Panes rows": [
+   [
+    "ID",
+    "Region",
+    "Q1",
+    "Q2"
+   ],
+   [
+    "R01",
+    "South",
+    "10",
+    "7"
+   ],
+   [
+    "R02",
+    "East",
+    "20",
+    "14"
+   ],
+   [
+    "R03",
+    "West",
+    "30",
+    "21"
+   ],
+   [
+    "R04",
+    "North",
+    "40",
+    "28"
+   ],
+   [
+    "R05",
+    "South",
+    "50",
+    "35"
+   ],
+   [
+    "R06",
+    "East",
+    "60",
+    "42"
+   ],
+   [
+    "R07",
+    "West",
+    "70",
+    "49"
+   ]
+  ],
+  "Panes columns": [
+   [
+    "ID",
+    "Region",
+    "Q1",
+    "Q2"
+   ],
+   [
+    "R01",
+    "South",
+    "10",
+    "7"
+   ],
+   [
+    "R02",
+    "East",
+    "20",
+    "14"
+   ],
+   [
+    "R03",
+    "West",
+    "30",
+    "21"
+   ],
+   [
+    "R04",
+    "North",
+    "40",
+    "28"
+   ],
+   [
+    "R05",
+    "South",
+    "50",
+    "35"
+   ],
+   [
+    "R06",
+    "East",
+    "60",
+    "42"
+   ],
+   [
+    "R07",
+    "West",
+    "70",
+    "49"
+   ]
+  ],
+  "Hidden and grouped": [
+   [
+    "ID",
+    "Region",
+    "Q1"
+   ],
+   [
+    "R01",
+    "South",
+    "10"
+   ],
+   [
+    "R02",
+    "East",
+    "20"
+   ],
+   [
+    "R04",
+    "North",
+    "40"
+   ],
+   [
+    "R05",
+    "South",
+    "50"
+   ],
+   [
+    "R06",
+    "East",
+    "60"
+   ],
+   [
+    "R07",
+    "West",
+    "70"
+   ],
+   [
+    "R08",
+    "North",
+    "80"
+   ],
+   [
+    "R09",
+    "South",
+    "90"
+   ]
+  ],
+  "Print": [
+   [
+    "ID",
+    "Region",
+    "Q1",
+    "Q2"
+   ],
+   [
+    "R01",
+    "South",
+    "10",
+    "7"
+   ],
+   [
+    "R02",
+    "East",
+    "20",
+    "14"
+   ],
+   [
+    "R03",
+    "West",
+    "30",
+    "21"
+   ],
+   [
+    "R04",
+    "North",
+    "40",
+    "28"
+   ],
+   [
+    "R05",
+    "South",
+    "50",
+    "35"
+   ],
+   [
+    "R06",
+    "East",
+    "60",
+    "42"
+   ],
+   [
+    "R07",
+    "West",
+    "70",
+    "49"
+   ],
+   [
+    "R08",
+    "North",
+    "80",
+    "56"
+   ],
+   [
+    "R09",
+    "South",
+    "90",
+    "63"
+   ],
+   [
+    "R10",
+    "East",
+    "100",
+    "70"
+   ],
+   [
+    "R11",
+    "West",
+    "110",
+    "77"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "Panes both",
+   "xpath": "//s:pane[@state='frozen' and @xSplit='1' and @ySplit='1' and @topLeftCell='B2']",
+   "about": "rows and columns frozen at B2"
+  },
+  {
+   "sheet": "Panes rows",
+   "xpath": "//s:pane[@state='frozen' and @ySplit='2' and not(@xSplit)]",
+   "about": "two rows frozen"
+  },
+  {
+   "sheet": "Panes columns",
+   "xpath": "//s:pane[@state='frozen' and @xSplit='2' and not(@ySplit)]",
+   "about": "two columns frozen"
+  },
+  {
+   "sheet": "Hidden and grouped",
+   "xpath": "//s:row[@r='4' and (@hidden='1' or @hidden='true')]",
+   "about": "row 4 hidden"
+  },
+  {
+   "sheet": "Hidden and grouped",
+   "xpath": "//s:col[@min='4' and @max='4' and (@hidden='1' or @hidden='true')]",
+   "about": "column D hidden"
+  },
+  {
+   "sheet": "Hidden and grouped",
+   "xpath": "//s:row[@r='6' and @outlineLevel='1']",
+   "about": "row 6 at outline level 1"
+  },
+  {
+   "sheet": "Hidden and grouped",
+   "xpath": "//s:row[@r='7' and @outlineLevel='2']",
+   "about": "row 7 at outline level 2"
+  },
+  {
+   "sheet": "Hidden and grouped",
+   "xpath": "//s:autoFilter[@ref='A1:D10']",
+   "about": "autofilter range"
+  },
+  {
+   "part": "xl/workbook.xml",
+   "xpath": "//s:definedName[@name='_xlnm._FilterDatabase']",
+   "about": "autofilter defined name (Excel always adds it; writers should too)"
+  },
+  {
+   "sheet": "Print",
+   "xpath": "//s:pageSetup[@orientation='landscape' and @paperSize='9']",
+   "about": "landscape A4"
+  },
+  {
+   "sheet": "Print",
+   "xpath": "//s:sheetPr/s:pageSetUpPr[@fitToPage='1' or @fitToPage='true']",
+   "about": "fit to page switched on"
+  },
+  {
+   "sheet": "Print",
+   "xpath": "//s:pageSetup[@fitToWidth='1' or not(@fitToWidth)][@fitToHeight='0']",
+   "about": "fit to one page wide, any number tall"
+  },
+  {
+   "sheet": "Print",
+   "xpath": "//s:pageMargins[number(@left)=0.5 and number(@right)=0.5 and number(@top)=1 and number(@bottom)=1]",
+   "about": "margins"
+  },
+  {
+   "sheet": "Print",
+   "xpath": "//s:oddHeader[contains(.,'Quarterly report')]",
+   "about": "header text"
+  },
+  {
+   "sheet": "Print",
+   "xpath": "//s:oddFooter[contains(.,'Confidential') and contains(.,'&P') and contains(.,'&N')]",
+   "about": "footer text with page number codes"
+  },
+  {
+   "sheet": "Print",
+   "xpath": "//s:rowBreaks/s:brk[@id='6']",
+   "about": "page break after row 6"
+  },
+  {
+   "sheet": "Print",
+   "xpath": "//s:colBreaks/s:brk[@id='2']",
+   "about": "page break after column B"
+  },
+  {
+   "part": "xl/workbook.xml",
+   "xpath": "//s:definedName[@name='_xlnm.Print_Titles' and contains(.,'$1:$1')]",
+   "about": "print titles: row 1 repeats"
+  },
+  {
+   "part": "xl/workbook.xml",
+   "xpath": "//s:definedName[@name='_xlnm.Print_Area' and contains(.,'$A$1:$D$12')]",
+   "about": "print area"
+  }
+ ]
+}

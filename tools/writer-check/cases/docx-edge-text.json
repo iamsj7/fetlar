@@ -1,0 +1,12 @@
+{
+  "kind": "docx",
+  "about": "Text that breaks naive writers: XML special characters, a control character, tabs, leading spaces, a line break inside a paragraph, and emoji.",
+  "blocks": [
+    {"type": "paragraph", "text": "a < b & c > d \"quoted\" 'single'"},
+    {"type": "paragraph", "text": "bell\u0007char", "read_as": "bellchar", "about": "XML 1.0 cannot hold U+0007; the writer must drop it rather than fail"},
+    {"type": "paragraph", "text": "col1\tcol2"},
+    {"type": "paragraph", "text": "   leading spaces"},
+    {"type": "paragraph", "text": "line one\nline two"},
+    {"type": "paragraph", "text": "emoji 👍🏽 and 𝑋"}
+  ]
+}

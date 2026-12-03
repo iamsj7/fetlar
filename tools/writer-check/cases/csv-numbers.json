@@ -1,0 +1,39 @@
+{
+  "kind": "csv",
+  "about": "Plain values Excel turns into numbers on opening a CSV: the phone number loses its leading zero. CSV cannot prevent this; it is shown so writers can warn or offer .xlsx.",
+  "rows": [
+    [
+      "id",
+      "amount",
+      "phone"
+    ],
+    [
+      "1",
+      "1250.5",
+      "0112345678"
+    ],
+    [
+      "2",
+      "-3",
+      "966501234567"
+    ]
+  ],
+  "excel_shows": [
+    [
+      "id",
+      "amount",
+      "phone"
+    ],
+    [
+      "1",
+      "1250.5",
+      "112345678"
+    ],
+    [
+      "2",
+      "-3",
+      "966501234567"
+    ]
+  ],
+  "informational": true
+}

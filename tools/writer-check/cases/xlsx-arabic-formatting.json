@@ -1,0 +1,482 @@
+{
+ "kind": "xlsx",
+ "features": [
+  "rtl-sheet",
+  "cell-font",
+  "cell-fill",
+  "cell-border",
+  "cell-alignment",
+  "reading-order",
+  "number-format",
+  "arabic-sheet-names"
+ ],
+ "about": "A right-to-left report sheet with Arabic headers (bold white on dark blue, centered, bordered), right-aligned cells with right-to-left reading order, wrapped Arabic text, Arabic mixed with English and numbers, Arabic currency suffix, percent and date formats, plus a second sheet whose Arabic name has spaces and a year. Arabic-Indic digits and Hijri formats are in xlsx-number-formats-locale.",
+ "sheets": [
+  {
+   "name": "التقرير الشهري",
+   "rtl": true,
+   "cols": [
+    {
+     "width": 20
+    },
+    {
+     "width": 18
+    },
+    {
+     "width": 14
+    },
+    {
+     "width": 36
+    },
+    {
+     "width": 14
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "البند",
+      "style": {
+       "font": {
+        "bold": true,
+        "color": "FFFFFF",
+        "name": "Arial"
+       },
+       "fill": "1F4E79",
+       "align": {
+        "h": "center",
+        "v": "middle"
+       },
+       "border": {
+        "all": {
+         "style": "thin",
+         "color": "000000"
+        }
+       }
+      }
+     },
+     {
+      "v": "المبلغ",
+      "style": {
+       "font": {
+        "bold": true,
+        "color": "FFFFFF",
+        "name": "Arial"
+       },
+       "fill": "1F4E79",
+       "align": {
+        "h": "center",
+        "v": "middle"
+       },
+       "border": {
+        "all": {
+         "style": "thin",
+         "color": "000000"
+        }
+       }
+      }
+     },
+     {
+      "v": "الحالة",
+      "style": {
+       "font": {
+        "bold": true,
+        "color": "FFFFFF",
+        "name": "Arial"
+       },
+       "fill": "1F4E79",
+       "align": {
+        "h": "center",
+        "v": "middle"
+       },
+       "border": {
+        "all": {
+         "style": "thin",
+         "color": "000000"
+        }
+       }
+      }
+     },
+     {
+      "v": "ملاحظات",
+      "style": {
+       "font": {
+        "bold": true,
+        "color": "FFFFFF",
+        "name": "Arial"
+       },
+       "fill": "1F4E79",
+       "align": {
+        "h": "center",
+        "v": "middle"
+       },
+       "border": {
+        "all": {
+         "style": "thin",
+         "color": "000000"
+        }
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "الرواتب",
+      "style": {
+       "align": {
+        "h": "right",
+        "rtl": true
+       }
+      }
+     },
+     {
+      "v": 250000,
+      "fmt": "#,##0"
+     },
+     {
+      "v": "مدفوع",
+      "style": {
+       "align": {
+        "h": "center"
+       }
+      }
+     },
+     {
+      "v": "تشمل البدلات (Allowances) والمكافآت",
+      "style": {
+       "align": {
+        "h": "right",
+        "rtl": true,
+        "wrap": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "الإيجار",
+      "style": {
+       "align": {
+        "h": "right",
+        "rtl": true
+       }
+      }
+     },
+     {
+      "v": 48000.5,
+      "fmt": "#,##0.00 \"ر.س\""
+     },
+     {
+      "v": "معلق",
+      "style": {
+       "align": {
+        "h": "center"
+       }
+      }
+     },
+     {
+      "v": "عقد رقم 2026/15",
+      "style": {
+       "align": {
+        "h": "right",
+        "rtl": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Cloud hosting",
+      "style": {
+       "align": {
+        "h": "left"
+       }
+      }
+     },
+     {
+      "v": 1200,
+      "fmt": "[$USD] #,##0.00"
+     },
+     {
+      "v": "Paid",
+      "style": {
+       "align": {
+        "h": "center"
+       }
+      }
+     },
+     {
+      "v": "فاتورة AWS رقم INV-2026-044",
+      "style": {
+       "align": {
+        "h": "right",
+        "rtl": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "نسبة الإنجاز",
+      "style": {
+       "align": {
+        "h": "right",
+        "rtl": true
+       }
+      }
+     },
+     {
+      "v": 0.725,
+      "fmt": "0.0%"
+     },
+     {
+      "v": "قيد التنفيذ",
+      "style": {
+       "align": {
+        "h": "center"
+       }
+      }
+     },
+     {
+      "v": "مستحق في",
+      "style": {
+       "align": {
+        "h": "right",
+        "rtl": true
+       }
+      }
+     },
+     {
+      "v": "2026-03-01",
+      "t": "date",
+      "fmt": "dd/mm/yyyy"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "بيانات الفروع 2026",
+   "cols": [
+    {
+     "width": 16
+    },
+    {
+     "width": 10
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "الفرع",
+      "style": {
+       "font": {
+        "bold": true,
+        "color": "FFFFFF",
+        "name": "Arial"
+       },
+       "fill": "1F4E79",
+       "align": {
+        "h": "center",
+        "v": "middle"
+       },
+       "border": {
+        "all": {
+         "style": "thin",
+         "color": "000000"
+        }
+       }
+      }
+     },
+     {
+      "v": "الرمز",
+      "style": {
+       "font": {
+        "bold": true,
+        "color": "FFFFFF",
+        "name": "Arial"
+       },
+       "fill": "1F4E79",
+       "align": {
+        "h": "center",
+        "v": "middle"
+       },
+       "border": {
+        "all": {
+         "style": "thin",
+         "color": "000000"
+        }
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "الرياض"
+     },
+     {
+      "v": "RYD"
+     }
+    ],
+    [
+     {
+      "v": "جدة"
+     },
+     {
+      "v": "JED"
+     }
+    ],
+    [
+     {
+      "v": "الدمام"
+     },
+     {
+      "v": "DMM"
+     }
+    ]
+   ]
+  }
+ ],
+ "expect": {
+  "التقرير الشهري": [
+   [
+    "البند",
+    "المبلغ",
+    "الحالة",
+    "ملاحظات"
+   ],
+   [
+    "الرواتب",
+    "250,000",
+    "مدفوع",
+    "تشمل البدلات (Allowances) والمكافآت"
+   ],
+   [
+    "الإيجار",
+    "48,000.50 ر.س",
+    "معلق",
+    "عقد رقم 2026/15"
+   ],
+   [
+    "Cloud hosting",
+    "USD 1,200.00",
+    "Paid",
+    "فاتورة AWS رقم INV-2026-044"
+   ],
+   [
+    "نسبة الإنجاز",
+    "72.5%",
+    "قيد التنفيذ",
+    "مستحق في",
+    "01/03/2026"
+   ]
+  ],
+  "بيانات الفروع 2026": [
+   [
+    "الفرع",
+    "الرمز"
+   ],
+   [
+    "الرياض",
+    "RYD"
+   ],
+   [
+    "جدة",
+    "JED"
+   ],
+   [
+    "الدمام",
+    "DMM"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "التقرير الشهري",
+   "xpath": "//s:sheetView[@rightToLeft='1' or @rightToLeft='true']",
+   "about": "first sheet is right to left"
+  },
+  {
+   "sheet": "بيانات الفروع 2026",
+   "xpath": "//s:sheetView[@rightToLeft='1' or @rightToLeft='true']",
+   "min": 0,
+   "max": 0,
+   "about": "second sheet stays left to right"
+  },
+  {
+   "part": "xl/workbook.xml",
+   "xpath": "//s:sheet[@name='التقرير الشهري']",
+   "about": "Arabic sheet name with a space"
+  },
+  {
+   "part": "xl/workbook.xml",
+   "xpath": "//s:sheet[@name='بيانات الفروع 2026']",
+   "about": "Arabic sheet name with spaces and digits"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "A1",
+   "xpath": "//s:font[s:b and s:name[@val='Arial'] and s:color[substring(@rgb,3)='FFFFFF']]",
+   "about": "Arabic header: bold white Arial"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "A1",
+   "xpath": "//s:fill/s:patternFill[@patternType='solid']/s:fgColor[substring(@rgb,3)='1F4E79']",
+   "about": "Arabic header: dark blue fill"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "A1",
+   "xpath": "//s:xf/s:alignment[@horizontal='center' and @vertical='center']",
+   "about": "Arabic header: centered both ways"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "D1",
+   "xpath": "//s:border[s:left[@style='thin'] and s:right[@style='thin'] and s:top[@style='thin'] and s:bottom[@style='thin']]",
+   "about": "Arabic header: thin border"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "A2",
+   "xpath": "//s:xf/s:alignment[@readingOrder='2']",
+   "about": "Arabic text: right-to-left reading order"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "A2",
+   "xpath": "//s:xf/s:alignment[@horizontal='right']",
+   "about": "Arabic text: right aligned"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "D2",
+   "xpath": "//s:xf/s:alignment[@readingOrder='2' and (@wrapText='1' or @wrapText='true')]",
+   "about": "mixed Arabic and Latin: rtl order and wrapped"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "A4",
+   "xpath": "//s:xf/s:alignment[@horizontal='left']",
+   "about": "English text in a right-to-left sheet: left aligned"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "B3",
+   "xpath": "//s:numFmt[@formatCode='#,##0.00 \"ر.س\"']",
+   "about": "Arabic currency suffix in a number format"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "B5",
+   "xpath": "//s:numFmt[@formatCode='0.0%']",
+   "about": "percent"
+  },
+  {
+   "sheet": "التقرير الشهري",
+   "cell": "E5",
+   "xpath": "//s:numFmt[@formatCode='dd/mm/yyyy']",
+   "about": "date"
+  }
+ ]
+}

@@ -1,0 +1,36 @@
+# cargo-about configuration for THIRD-PARTY-NOTICES.txt.
+# Regenerate with scripts/third-party-notices.sh; CI (job `notices`) checks it is current.
+
+# Licences we accept (the same permissive set as deny.toml). Where a crate offers a choice
+# (e.g. "MIT OR Apache-2.0"), the first accepted licence in this list is the one reproduced.
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "MIT-0",
+    "0BSD",
+    "Unlicense",
+]
+
+# Every platform a release binary is built for, so the file is the same on any machine.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+
+# Only what can end up in the shipped binary: no test-only or build-time crates.
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+
+# Fetlar's own crates (Apache-2.0, LICENSE) are not third-party code.
+private = { ignore = true }

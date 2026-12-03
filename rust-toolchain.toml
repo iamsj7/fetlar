@@ -1,0 +1,8 @@
+# Contributors and CI build with the current stable release. The oldest supported
+# release (MSRV) is `rust-version` in Cargo.toml and is tested by the `msrv` CI job.
+# Pinning an exact version here would override the toolchain and targets CI installs
+# for the release matrix, so the channel stays `stable`.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

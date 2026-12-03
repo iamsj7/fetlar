@@ -1,0 +1,14 @@
+{
+  "kind": "docx",
+  "about": "Headings, paragraphs with bold and italic runs, numbered and bulleted lists with levels, and a table with a header row.",
+  "blocks": [
+    {"type": "heading", "level": 1, "text": "Annual Report"},
+    {"type": "paragraph", "runs": [{"text": "This report covers "}, {"text": "all regions", "bold": true}, {"text": " and "}, {"text": "every quarter", "italic": true}, {"text": "."}]},
+    {"type": "heading", "level": 2, "text": "Goals"},
+    {"type": "list_item", "ordered": true, "level": 0, "text": "Grow revenue"},
+    {"type": "list_item", "ordered": true, "level": 1, "text": "In new markets"},
+    {"type": "list_item", "ordered": true, "level": 0, "text": "Cut costs"},
+    {"type": "list_item", "ordered": false, "level": 0, "text": "A bullet point"},
+    {"type": "table", "header_rows": 1, "rows": [["Region", "Revenue"], ["North", "1,200"], ["South", "950"]]}
+  ]
+}

@@ -1,0 +1,612 @@
+{
+ "kind": "xlsx",
+ "features": [
+  "number-format",
+  "currency",
+  "percent",
+  "date-time",
+  "elapsed-time"
+ ],
+ "about": "Number formats and how Excel displays them: currencies (SAR, AED, USD, euro), percent, thousands and scaling, negatives in red or parentheses, zero as a dash, scientific, leading zeros, text, General, dates and times in several formats, elapsed time [h]:mm. Each assert follows the cell's style to its number format code, in the file and in Excel's copy.",
+ "sheets": [
+  {
+   "name": "Formats",
+   "cols": [
+    {
+     "width": 34
+    },
+    {
+     "width": 40
+    }
+   ],
+   "rows": [
+    [
+     {
+      "v": "Description",
+      "style": {
+       "font": {
+        "bold": true
+       }
+      }
+     },
+     {
+      "v": "Value",
+      "style": {
+       "font": {
+        "bold": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "SAR suffix"
+     },
+     {
+      "v": 1234.5,
+      "fmt": "#,##0.00 \"SAR\""
+     }
+    ],
+    [
+     {
+      "v": "SAR symbol prefix"
+     },
+     {
+      "v": 1234.5,
+      "fmt": "[$SAR] #,##0.00"
+     }
+    ],
+    [
+     {
+      "v": "AED symbol prefix"
+     },
+     {
+      "v": 1234.5,
+      "fmt": "[$AED] #,##0.00"
+     }
+    ],
+    [
+     {
+      "v": "USD"
+     },
+     {
+      "v": 1234.5,
+      "fmt": "$#,##0.00"
+     }
+    ],
+    [
+     {
+      "v": "USD with locale code"
+     },
+     {
+      "v": 1234.5,
+      "fmt": "[$$-409]#,##0.00"
+     }
+    ],
+    [
+     {
+      "v": "Euro"
+     },
+     {
+      "v": 1234.5,
+      "fmt": "[$€-2] #,##0.00"
+     }
+    ],
+    [
+     {
+      "v": "Percent one decimal"
+     },
+     {
+      "v": 0.256,
+      "fmt": "0.0%"
+     }
+    ],
+    [
+     {
+      "v": "Percent two decimals"
+     },
+     {
+      "v": 0.5,
+      "fmt": "0.00%"
+     }
+    ],
+    [
+     {
+      "v": "Thousands separator"
+     },
+     {
+      "v": 1234567,
+      "fmt": "#,##0"
+     }
+    ],
+    [
+     {
+      "v": "Scaled to thousands"
+     },
+     {
+      "v": 1234567,
+      "fmt": "#,##0,"
+     }
+    ],
+    [
+     {
+      "v": "Scaled to millions"
+     },
+     {
+      "v": 1234567,
+      "fmt": "0.0,,\"M\""
+     }
+    ],
+    [
+     {
+      "v": "Negative in red with minus"
+     },
+     {
+      "v": -1234.5,
+      "fmt": "#,##0.00;[Red]-#,##0.00"
+     }
+    ],
+    [
+     {
+      "v": "Negative in red parentheses"
+     },
+     {
+      "v": -1234.5,
+      "fmt": "#,##0.00_);[Red](#,##0.00)"
+     }
+    ],
+    [
+     {
+      "v": "Zero shown as dash"
+     },
+     {
+      "v": 0,
+      "fmt": "#,##0.00;-#,##0.00;\"-\""
+     }
+    ],
+    [
+     {
+      "v": "Scientific"
+     },
+     {
+      "v": 12345.678,
+      "fmt": "0.00E+00"
+     }
+    ],
+    [
+     {
+      "v": "Small scientific"
+     },
+     {
+      "v": 0.000123,
+      "fmt": "0.0E+0"
+     }
+    ],
+    [
+     {
+      "v": "Leading zeros"
+     },
+     {
+      "v": 42,
+      "fmt": "0000"
+     }
+    ],
+    [
+     {
+      "v": "Text format"
+     },
+     {
+      "v": 42,
+      "fmt": "@"
+     }
+    ],
+    [
+     {
+      "v": "General"
+     },
+     {
+      "v": 1234.5,
+      "fmt": "General"
+     }
+    ],
+    [
+     {
+      "v": "ISO date"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "yyyy-mm-dd",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Long date"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "d mmmm yyyy",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Weekday name"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "dddd",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Short date"
+     },
+     {
+      "v": "2026-03-01",
+      "fmt": "mmm d, yy",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Time 12 hour"
+     },
+     {
+      "v": "2026-03-01T14:05:09",
+      "fmt": "h:mm AM/PM",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Date and time"
+     },
+     {
+      "v": "2026-03-01T14:05:09",
+      "fmt": "dd/mm/yyyy hh:mm:ss",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Time 24 hour"
+     },
+     {
+      "v": "2026-03-01T14:05:09",
+      "fmt": "hh:mm",
+      "t": "date"
+     }
+    ],
+    [
+     {
+      "v": "Elapsed hours"
+     },
+     {
+      "v": 1.5,
+      "fmt": "[h]:mm"
+     }
+    ],
+    [
+     {
+      "v": "Elapsed hours with seconds"
+     },
+     {
+      "v": 0.0625,
+      "fmt": "[h]:mm:ss"
+     }
+    ],
+    [
+     {
+      "v": "Elapsed minutes"
+     },
+     {
+      "v": 2.25,
+      "fmt": "[mm]:ss"
+     }
+    ]
+   ]
+  }
+ ],
+ "expect": {
+  "Formats": [
+   [
+    "Description",
+    "Value"
+   ],
+   [
+    "SAR suffix",
+    "1,234.50 SAR"
+   ],
+   [
+    "SAR symbol prefix",
+    "SAR 1,234.50"
+   ],
+   [
+    "AED symbol prefix",
+    "AED 1,234.50"
+   ],
+   [
+    "USD",
+    "$1,234.50"
+   ],
+   [
+    "USD with locale code",
+    "$1,234.50"
+   ],
+   [
+    "Euro",
+    "€ 1,234.50"
+   ],
+   [
+    "Percent one decimal",
+    "25.6%"
+   ],
+   [
+    "Percent two decimals",
+    "50.00%"
+   ],
+   [
+    "Thousands separator",
+    "1,234,567"
+   ],
+   [
+    "Scaled to thousands",
+    "1,235"
+   ],
+   [
+    "Scaled to millions",
+    "1.2M"
+   ],
+   [
+    "Negative in red with minus",
+    "-1,234.50"
+   ],
+   [
+    "Negative in red parentheses",
+    "(1,234.50)"
+   ],
+   [
+    "Zero shown as dash",
+    "-"
+   ],
+   [
+    "Scientific",
+    "1.23E+04"
+   ],
+   [
+    "Small scientific",
+    "1.2E-4"
+   ],
+   [
+    "Leading zeros",
+    "0042"
+   ],
+   [
+    "Text format",
+    "42"
+   ],
+   [
+    "General",
+    "1234.5"
+   ],
+   [
+    "ISO date",
+    "2026-03-01"
+   ],
+   [
+    "Long date",
+    "1 March 2026"
+   ],
+   [
+    "Weekday name",
+    "Sunday"
+   ],
+   [
+    "Short date",
+    "Mar 1, 26"
+   ],
+   [
+    "Time 12 hour",
+    "2:05 PM"
+   ],
+   [
+    "Date and time",
+    "01/03/2026 14:05:09"
+   ],
+   [
+    "Time 24 hour",
+    "14:05"
+   ],
+   [
+    "Elapsed hours",
+    "36:00"
+   ],
+   [
+    "Elapsed hours with seconds",
+    "1:30:00"
+   ],
+   [
+    "Elapsed minutes",
+    "3240:00"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "Formats",
+   "cell": "B2",
+   "xpath": "//s:numFmt[@formatCode='#,##0.00 \"SAR\"']",
+   "about": "SAR suffix: number format #,##0.00 \"SAR\""
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B3",
+   "xpath": "//s:numFmt[@formatCode='[$SAR] #,##0.00']",
+   "about": "SAR symbol prefix: number format [$SAR] #,##0.00"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B4",
+   "xpath": "//s:numFmt[@formatCode='[$AED] #,##0.00']",
+   "about": "AED symbol prefix: number format [$AED] #,##0.00"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B5",
+   "xpath": "//s:numFmt[@formatCode='$#,##0.00']",
+   "about": "USD: number format $#,##0.00"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B6",
+   "xpath": "//s:numFmt[@formatCode='[$$-409]#,##0.00']",
+   "about": "USD with locale code: number format [$$-409]#,##0.00"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B7",
+   "xpath": "//s:numFmt[@formatCode='[$€-2] #,##0.00']",
+   "about": "Euro: number format [$€-2] #,##0.00"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B8",
+   "xpath": "//s:numFmt[@formatCode='0.0%']",
+   "about": "Percent one decimal: number format 0.0%"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B9",
+   "xpath": "//s:numFmt[@formatCode='0.00%']",
+   "about": "Percent two decimals: number format 0.00%"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B10",
+   "xpath": "//s:numFmt[@formatCode='#,##0']",
+   "about": "Thousands separator: number format #,##0"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B11",
+   "xpath": "//s:numFmt[@formatCode='#,##0,']",
+   "about": "Scaled to thousands: number format #,##0,"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B12",
+   "xpath": "//s:numFmt[@formatCode='0.0,,\"M\"']",
+   "about": "Scaled to millions: number format 0.0,,\"M\""
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B13",
+   "xpath": "//s:numFmt[@formatCode='#,##0.00;[Red]-#,##0.00']",
+   "about": "Negative in red with minus: number format #,##0.00;[Red]-#,##0.00"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B14",
+   "xpath": "//s:numFmt[@formatCode='#,##0.00_);[Red](#,##0.00)']",
+   "about": "Negative in red parentheses: number format #,##0.00_);[Red](#,##0.00)"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B15",
+   "xpath": "//s:numFmt[@formatCode='#,##0.00;-#,##0.00;\"-\"']",
+   "about": "Zero shown as dash: number format #,##0.00;-#,##0.00;\"-\""
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B16",
+   "xpath": "//s:numFmt[@formatCode='0.00E+00']",
+   "about": "Scientific: number format 0.00E+00"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B17",
+   "xpath": "//s:numFmt[@formatCode='0.0E+0']",
+   "about": "Small scientific: number format 0.0E+0"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B18",
+   "xpath": "//s:numFmt[@formatCode='0000']",
+   "about": "Leading zeros: number format 0000"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B19",
+   "xpath": "//s:numFmt[@formatCode='@']",
+   "about": "Text format: number format @"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B20",
+   "xpath": "//s:numFmt[@formatCode='General']",
+   "about": "General: number format General"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B21",
+   "xpath": "//s:numFmt[@formatCode='yyyy-mm-dd']",
+   "about": "ISO date: number format yyyy-mm-dd"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B22",
+   "xpath": "//s:numFmt[@formatCode='d mmmm yyyy']",
+   "about": "Long date: number format d mmmm yyyy"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B23",
+   "xpath": "//s:numFmt[@formatCode='dddd']",
+   "about": "Weekday name: number format dddd"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B24",
+   "xpath": "//s:numFmt[@formatCode='mmm d, yy']",
+   "about": "Short date: number format mmm d, yy"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B25",
+   "xpath": "//s:numFmt[@formatCode='h:mm AM/PM']",
+   "about": "Time 12 hour: number format h:mm AM/PM"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B26",
+   "xpath": "//s:numFmt[@formatCode='dd/mm/yyyy hh:mm:ss']",
+   "about": "Date and time: number format dd/mm/yyyy hh:mm:ss"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B27",
+   "xpath": "//s:numFmt[@formatCode='hh:mm']",
+   "about": "Time 24 hour: number format hh:mm"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B28",
+   "xpath": "//s:numFmt[@formatCode='[h]:mm']",
+   "about": "Elapsed hours: number format [h]:mm"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B29",
+   "xpath": "//s:numFmt[@formatCode='[h]:mm:ss']",
+   "about": "Elapsed hours with seconds: number format [h]:mm:ss"
+  },
+  {
+   "sheet": "Formats",
+   "cell": "B30",
+   "xpath": "//s:numFmt[@formatCode='[mm]:ss']",
+   "about": "Elapsed minutes: number format [mm]:ss"
+  }
+ ]
+}

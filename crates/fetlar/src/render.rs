@@ -1,0 +1,567 @@
+//! Markdown and plain-text rendering of blocks.
+
+use crate::model::{Block, Kind};
+use crate::normalize::{apply, apply_cow, Normalize};
+use crate::render_marks;
+use crate::util::{has_text, is_digit, is_space, rstrip, strip};
+use std::borrow::Cow;
+
+/// How tables are written in markdown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum MdTables {
+    /// Pipe tables, HTML for right-to-left tables (pipe tables cannot carry direction) and for tables with merged
+    /// cells (pipe tables cannot span cells).
+    #[default]
+    Auto,
+    Pipe,
+    Html,
+}
+
+fn esc(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Escape a line start that markdown would read as a heading, quote, list item or setext underline.
+fn md_line(line: &str) -> String {
+    let lead: usize = line
+        .chars()
+        .take_while(|c| is_space(*c))
+        .map(char::len_utf8)
+        .sum();
+    let rest = line.get(lead..).unwrap_or_default();
+    let mut chars = rest.chars();
+    let needs = match chars.next() {
+        Some('#' | '>' | '+' | '=') => true,
+        // "- item", a lone "-", and a run of dashes ("---", "- - -": a thematic break, or a setext underline
+        // that would turn the line above into a heading).
+        Some('-') => {
+            chars.next().is_none_or(is_space) || rest.chars().all(|c| c == '-' || is_space(c))
+        }
+        // Only ASCII digits start a CommonMark ordered list: "٣. نص" needs no escape. "1." alone is an
+        // (empty) list item too.
+        Some(c) if c.is_ascii_digit() => {
+            let after: String = rest
+                .chars()
+                .skip_while(char::is_ascii_digit)
+                .take(2)
+                .collect();
+            let mut a = after.chars();
+            matches!(a.next(), Some('.' | ')')) && a.next().is_none_or(is_space)
+        }
+        _ => false,
+    };
+    if needs {
+        format!("{}\\{}", line.get(..lead).unwrap_or_default(), rest)
+    } else {
+        line.to_string()
+    }
+}
+
+/// Inline Markdown of a block: escaped text and links, tabs as spaces, before line-start escapes.
+fn inline_segs(b: &Block, norm: Normalize, emphasis: bool) -> String {
+    if !b.marks.is_empty() {
+        let s = render_marks::marked(
+            &b.text,
+            b.segs.as_deref(),
+            &b.marks,
+            norm,
+            emphasis,
+            "\n",
+            &esc,
+            false,
+        );
+        return s.replace('\t', " ");
+    }
+    let s = match &b.segs {
+        Some(segs) => {
+            let mut s = String::new();
+            for (text, url) in segs {
+                let t = if text.is_empty() {
+                    String::new()
+                } else {
+                    esc(&apply(norm, text))
+                };
+                match url {
+                    Some(u) if has_text(&t) => s.push_str(&format!("[{t}]({u})")),
+                    _ => s.push_str(&t),
+                }
+            }
+            s
+        }
+        None => esc(&apply(norm, &b.text)),
+    };
+    s.replace('\t', " ")
+}
+
+fn inline_md(b: &Block, norm: Normalize) -> String {
+    let s = inline_segs(b, norm, true);
+    let lines: Vec<String> = s.split('\n').map(|l| md_line(rstrip(l))).collect();
+    lines.join("\n").trim_matches('\n').to_string()
+}
+
+/// Heading text on one line. After `## ` nothing can start a list, quote or another heading,
+/// so the line-start escapes of `md_line` are not needed ("1. Delivery" stays as written).
+/// Only a trailing run of `#` would be read as a closing sequence and dropped, so it is escaped.
+fn heading_md(b: &Block, norm: Normalize) -> String {
+    let s = inline_segs(b, norm, false);
+    let mut s = s
+        .split('\n')
+        .map(|l| l.trim_matches(is_space))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let hashes = s.len() - s.trim_end_matches('#').len();
+    if hashes > 0 {
+        let start = s.len() - hashes;
+        if start == 0 || s[..start].ends_with(is_space) {
+            s.insert(start, '\\');
+        }
+    }
+    s
+}
+
+/// Text on one line: every control character and line separator becomes a space.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn html_esc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// A cell with marks (fill, colour, comments, marked text) as Markdown or, in an HTML table, as HTML: its text
+/// with the marks around it and the markers after it. None when the cell has no marks.
+fn marked_cell(b: &Block, i: usize, j: usize, norm: Normalize, html: bool) -> Option<String> {
+    let k = b
+        .cell_marks
+        .binary_search_by_key(&(i, j), |m| (m.row, m.col))
+        .ok()?;
+    let cm = b.cell_marks.get(k)?;
+    let raw = b.rows.as_ref()?.get(i)?.get(j)?;
+    let esc_cell: &dyn Fn(&str) -> String = if html { &html_esc } else { &esc };
+    let mut s = render_marks::marked(raw, None, &cm.marks, norm, true, "<br>", esc_cell, html);
+    if let Some(l) = cm.link.as_deref().filter(|_| has_text(raw)) {
+        s = if html {
+            format!(
+                "<a href=\"{}\">{s}</a>",
+                html_esc(&crate::marks::clean_url(l))
+            )
+        } else {
+            format!("[{s}]({})", crate::marks::clean_url(l))
+        };
+    }
+    s.push_str(&render_marks::cell_markers(cm, html));
+    let s = s.replace('\t', " ");
+    Some(strip(&s).to_string())
+}
+
+fn cell_html_into(out: &mut String, c: &str) {
+    if !has_text(c) {
+        return;
+    }
+    for ch in c.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            '\n' => out.push_str("<br>"),
+            _ => out.push(ch),
+        }
+    }
+}
+
+/// A pipe-table cell: markdown-escaped, line breaks as `<br>`, tabs as spaces (into `buf`, trimmed).
+fn md_cell<'b>(buf: &'b mut String, c: &str) -> &'b str {
+    buf.clear();
+    if !has_text(c) {
+        return buf;
+    }
+    for ch in c.chars() {
+        match ch {
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' => {
+                buf.push('\\');
+                buf.push(ch);
+            }
+            '\n' => buf.push_str("<br>"),
+            '\t' => buf.push(' '),
+            _ => buf.push(ch),
+        }
+    }
+    strip(buf)
+}
+
+/// A table (or chart data) in markdown, appended to `out`. Nothing is written for a table without rows.
+fn table_md_into(out: &mut String, b: &Block, norm: Normalize, md_tables: MdTables) {
+    let rows: Vec<Vec<Cow<str>>> = b
+        .rows
+        .iter()
+        .flatten()
+        .map(|r| r.iter().map(|c| apply_cow(norm, c)).collect())
+        .collect();
+    let Some((head, body)) = rows.split_first() else {
+        return;
+    };
+    let use_html = md_tables == MdTables::Html
+        || (md_tables == MdTables::Auto && (b.rtl || !b.spans.is_empty()));
+    if use_html {
+        let hr = b.header_rows.min(rows.len());
+        let (head_rows, body_rows) = rows.split_at_checked(hr).unwrap_or((&rows, &[]));
+        out.push_str(if b.rtl {
+            "<table dir=\"rtl\">"
+        } else {
+            "<table dir=\"ltr\">"
+        });
+        let cells = b.cell_spans(true);
+        let row = |out: &mut String, i: usize, r: &[Cow<str>], tag: &str| {
+            out.push_str("\n<tr>");
+            for (j, c) in r.iter().enumerate() {
+                let (rs, cs) = match cells.get(i).and_then(|row| row.get(j)) {
+                    Some(Some(span)) => *span,
+                    Some(None) => continue,
+                    None => (1, 1),
+                };
+                out.push('<');
+                out.push_str(tag);
+                if rs > 1 {
+                    out.push_str(&format!(" rowspan=\"{rs}\""));
+                }
+                if cs > 1 {
+                    out.push_str(&format!(" colspan=\"{cs}\""));
+                }
+                out.push('>');
+                match marked_cell(b, i, j, norm, true) {
+                    Some(s) => out.push_str(&s),
+                    None => cell_html_into(out, c),
+                }
+                out.push_str("</");
+                out.push_str(tag);
+                out.push('>');
+            }
+            out.push_str("</tr>");
+        };
+        if hr > 0 {
+            out.push_str("\n<thead>");
+            for (i, r) in head_rows.iter().enumerate() {
+                row(out, i, r, "th");
+            }
+            out.push_str("\n</thead>");
+        }
+        out.push_str("\n<tbody>");
+        for (i, r) in body_rows.iter().enumerate() {
+            row(out, hr + i, r, "td");
+        }
+        out.push_str("\n</tbody>\n</table>");
+        return;
+    }
+    let mut buf = String::new();
+    let mut row = |out: &mut String, at: usize, r: &[Cow<str>]| {
+        out.push_str("| ");
+        for (j, c) in r.iter().enumerate() {
+            if j > 0 {
+                out.push_str(" | ");
+            }
+            match marked_cell(b, at, j, norm, false) {
+                Some(s) => out.push_str(&s),
+                None => out.push_str(md_cell(&mut buf, c)),
+            }
+        }
+        out.push_str(" |");
+    };
+    row(out, 0, head);
+    out.push_str("\n|");
+    for (i, _) in head.iter().enumerate() {
+        let right = b.right_cols.get(i).copied().unwrap_or(false);
+        out.push_str(if right { "---:|" } else { "---|" });
+    }
+    for (i, r) in body.iter().enumerate() {
+        out.push('\n');
+        row(out, i + 1, r);
+    }
+}
+
+/// "12." or "3)" (a label markdown can show as an ordered list number).
+fn numeric_label(label: &str) -> bool {
+    let digits = label.chars().take_while(|c| is_digit(*c)).count();
+    let rest: Vec<char> = label.chars().skip(digits).collect();
+    (1..=9).contains(&digits) && matches!(rest.as_slice(), ['.' | ')'])
+}
+
+/// Markdown for a page's blocks. `image_md` renders image blocks (None: they are left out).
+pub fn markdown(
+    blocks: &[Block],
+    norm: Normalize,
+    md_tables: MdTables,
+    image_md: Option<&dyn Fn(&Block) -> String>,
+) -> String {
+    let mut out = String::new();
+    render_marks::reset_budget();
+    markdown_into(&mut out, blocks, norm, md_tables, image_md);
+    out
+}
+
+/// [`markdown`], appended to `out` (tables are written in place rather than built and copied).
+pub(crate) fn markdown_into(
+    out: &mut String,
+    blocks: &[Block],
+    norm: Normalize,
+    md_tables: MdTables,
+    image_md: Option<&dyn Fn(&Block) -> String>,
+) {
+    let start = out.len();
+    let mut prev_list = false;
+    for b in blocks {
+        let is_list = b.kind == Kind::ListItem;
+        let sep = if is_list && prev_list { "\n" } else { "\n\n" };
+        let s = match b.kind {
+            Kind::Heading => {
+                let level = b.level.filter(|l| *l != 0).unwrap_or(1).clamp(1, 6) as usize;
+                format!("{} {}", "#".repeat(level), heading_md(b, norm))
+            }
+            Kind::ListItem => {
+                let indent = "  ".repeat(b.level.unwrap_or(0).clamp(0, 8) as usize);
+                let body = inline_md(b, norm).replace('\n', &format!("\n{indent}  "));
+                match b.label.as_deref().filter(|l| !l.is_empty()) {
+                    Some(l) if numeric_label(l) => format!("{indent}{l} {body}"),
+                    Some(l) => format!("{indent}- {} {body}", esc(l)),
+                    None => format!("{indent}- {body}"),
+                }
+            }
+            Kind::Table | Kind::Chart => {
+                // Written straight into `out`: a table is shown when it has rows, a chart title always.
+                let title = b
+                    .title
+                    .as_deref()
+                    .filter(|t| !t.is_empty() && b.kind == Kind::Chart);
+                if title.is_none() && b.rows.iter().flatten().next().is_none() {
+                    continue;
+                }
+                if out.len() > start {
+                    out.push_str(sep);
+                }
+                if let Some(title) = title {
+                    out.push_str("**");
+                    out.push_str(&esc(&apply(norm, title)));
+                    out.push_str("**\n\n");
+                }
+                table_md_into(out, b, norm, md_tables);
+                prev_list = is_list;
+                continue;
+            }
+            Kind::Image => {
+                let s = image_md.map(|f| f(b)).unwrap_or_default();
+                match &b.alt {
+                    Some(alt) if !has_text(&s) => format!(
+                        "![{}]({})",
+                        one_line(alt).replace('\\', "\\\\").replace(']', "\\]"),
+                        b.image.as_deref().unwrap_or("")
+                    ),
+                    _ => s,
+                }
+            }
+            Kind::Note => inline_md(b, norm)
+                .split('\n')
+                .map(|l| format!("> {l}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Kind::Footnote => format!(
+                "[^{}]: {}",
+                b.label.as_deref().unwrap_or("None"),
+                inline_md(b, norm).replace('\n', " ")
+            ),
+            _ => inline_md(b, norm),
+        };
+        if !has_text(&s) {
+            continue;
+        }
+        if out.len() > start {
+            out.push_str(sep);
+        }
+        out.push_str(&s);
+        prev_list = is_list;
+    }
+}
+
+/// Plain text for a page's blocks (tables: one line per row, cells separated by tabs).
+pub fn text(
+    blocks: &[Block],
+    norm: Normalize,
+    image_text: Option<&dyn Fn(&Block) -> String>,
+) -> String {
+    let mut out = String::new();
+    text_into(&mut out, blocks, norm, image_text);
+    out
+}
+
+/// [`text`], appended to `out`.
+pub(crate) fn text_into(
+    out: &mut String,
+    blocks: &[Block],
+    norm: Normalize,
+    image_text: Option<&dyn Fn(&Block) -> String>,
+) {
+    // Lines joined by newlines.
+    let mut first = true;
+    let mut line = |out: &mut String| {
+        if !first {
+            out.push('\n');
+        }
+        first = false;
+    };
+    for b in blocks {
+        if b.is_table() {
+            if let Some(title) = b
+                .title
+                .as_deref()
+                .filter(|t| !t.is_empty() && b.kind == Kind::Chart)
+            {
+                line(out);
+                out.push_str(&apply_cow(norm, title));
+            }
+            for r in b.rows.iter().flatten() {
+                line(out);
+                for (i, c) in r.iter().enumerate() {
+                    if i > 0 {
+                        out.push('\t');
+                    }
+                    for ch in apply_cow(norm, c).chars() {
+                        out.push(if ch == '\n' { ' ' } else { ch });
+                    }
+                }
+            }
+            continue;
+        }
+        let s = match b.kind {
+            Kind::Image => {
+                let s = image_text.map(|f| f(b)).unwrap_or_default();
+                match &b.alt {
+                    Some(alt) if !has_text(&s) => format!("[Image: {}]", one_line(alt)),
+                    _ => s,
+                }
+            }
+            Kind::ListItem => {
+                let label = b.label.as_deref().filter(|l| !l.is_empty()).unwrap_or("•");
+                format!(
+                    "{}{label} {}",
+                    "  ".repeat(b.level.unwrap_or(0).clamp(0, 8) as usize),
+                    apply_cow(norm, &b.text)
+                )
+            }
+            Kind::Footnote => format!(
+                "[{}] {}",
+                b.label.as_deref().unwrap_or("None"),
+                apply_cow(norm, &b.text)
+            ),
+            _ => {
+                let t = apply_cow(norm, &b.text);
+                if has_text(&t) {
+                    line(out);
+                    out.push_str(rstrip(&t));
+                }
+                continue;
+            }
+        };
+        if has_text(&s) {
+            line(out);
+            out.push_str(rstrip(&s));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn h(text: &str) -> String {
+        heading_md(&Block::text(Kind::Heading, text, None), Normalize::None)
+    }
+
+    #[test]
+    fn heading_text_is_not_escaped_as_a_list_or_quote() {
+        assert_eq!(h("1. Delivery"), "1. Delivery");
+        assert_eq!(h("3) Term"), "3) Term");
+        assert_eq!(h("- dash"), "- dash");
+        assert_eq!(h("> quote"), "\\> quote");
+        assert_eq!(h("+ plus"), "+ plus");
+        assert_eq!(h("#hashtag"), "#hashtag");
+    }
+
+    #[test]
+    fn heading_keeps_a_trailing_hash_run_as_text() {
+        assert_eq!(h("Item #"), "Item \\#");
+        assert_eq!(h("Part ##"), "Part \\##");
+        assert_eq!(h("###"), "\\###");
+        assert_eq!(h("C#"), "C#");
+        assert_eq!(h("Notes #1"), "Notes #1");
+    }
+
+    #[test]
+    fn heading_joins_lines_and_still_escapes_inline_markup() {
+        assert_eq!(h("  Two\nlines  "), "Two lines");
+        assert_eq!(h("a_b *c*"), "a\\_b \\*c\\*");
+    }
+
+    #[test]
+    fn paragraphs_still_escape_line_starts() {
+        let p = inline_md(
+            &Block::text(Kind::Paragraph, "1. not a list", None),
+            Normalize::None,
+        );
+        assert_eq!(p, "\\1. not a list");
+    }
+
+    #[test]
+    fn only_ascii_digits_make_a_line_start_a_list() {
+        let md = |t: &str| inline_md(&Block::text(Kind::Paragraph, t, None), Normalize::None);
+        assert_eq!(md("12) item"), "\\12) item");
+        // Arabic-Indic (U+0660..0669) and Extended Arabic-Indic (U+06F0..06F9) digits are plain text.
+        assert_eq!(md("٣. البند"), "٣. البند");
+        assert_eq!(md("۱۲) بند"), "۱۲) بند");
+        assert_eq!(md("1٣. mixed"), "1٣. mixed");
+    }
+
+    #[test]
+    fn dash_runs_and_bare_markers_are_escaped() {
+        let md = |t: &str| inline_md(&Block::text(Kind::Paragraph, t, None), Normalize::None);
+        // A thematic break or setext underline would change the document.
+        assert_eq!(md("---"), "\\---");
+        assert_eq!(md("- - -"), "\\- - -");
+        assert_eq!(md("Title\n---"), "Title\n\\---");
+        // Bare list markers make empty list items.
+        assert_eq!(md("-"), "\\-");
+        assert_eq!(md("1."), "\\1.");
+        assert_eq!(md("2)"), "\\2)");
+        // Ordinary text that only starts like a marker stays as written.
+        assert_eq!(md("--flag"), "--flag");
+        assert_eq!(md("-5 degrees"), "-5 degrees");
+        assert_eq!(md("1.5 m"), "1.5 m");
+        assert_eq!(md("2026"), "2026");
+    }
+}

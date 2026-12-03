@@ -1,0 +1,760 @@
+{
+ "kind": "xlsx",
+ "features": [
+  "cell-font",
+  "cell-fill",
+  "cell-border",
+  "cell-alignment",
+  "row-height"
+ ],
+ "about": "Fonts (bold, italic, single and double underline, strike, size, color, name), solid fills, borders (thin, medium, thick, dashed, double, colors, single sides), alignment (horizontal, center across selection, vertical, wrap, indent, rotation 45/90/stacked, shrink to fit) and row heights. Each assert follows the cell's style index to its font, fill, border or alignment, so it holds whatever numbers a writer or Excel gives the styles.",
+ "sheets": [
+  {
+   "name": "Format",
+   "cols": [
+    {
+     "width": 22
+    },
+    {
+     "width": 18
+    },
+    {
+     "width": 10
+    },
+    {
+     "width": 10
+    }
+   ],
+   "row_heights": {
+    "2": 24,
+    "29": 45
+   },
+   "rows": [
+    [
+     {
+      "v": "Feature",
+      "style": {
+       "font": {
+        "bold": true
+       }
+      }
+     },
+     {
+      "v": "Sample",
+      "style": {
+       "font": {
+        "bold": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Bold"
+     },
+     {
+      "v": "Bold",
+      "style": {
+       "font": {
+        "bold": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Italic"
+     },
+     {
+      "v": "Italic",
+      "style": {
+       "font": {
+        "italic": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Underline single"
+     },
+     {
+      "v": "Underline",
+      "style": {
+       "font": {
+        "underline": "single"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Underline double"
+     },
+     {
+      "v": "Underline",
+      "style": {
+       "font": {
+        "underline": "double"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Strike"
+     },
+     {
+      "v": "Strike",
+      "style": {
+       "font": {
+        "strike": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Size 18"
+     },
+     {
+      "v": "Large",
+      "style": {
+       "font": {
+        "size": 18
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Red bold Courier"
+     },
+     {
+      "v": "Red",
+      "style": {
+       "font": {
+        "bold": true,
+        "color": "FF0000",
+        "name": "Courier New"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Yellow fill"
+     },
+     {
+      "v": "Yellow",
+      "style": {
+       "fill": "FFFF00"
+      }
+     }
+    ],
+    [
+     {
+      "v": "White on blue"
+     },
+     {
+      "v": "Header",
+      "style": {
+       "fill": "1F4E79",
+       "font": {
+        "color": "FFFFFF",
+        "bold": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Border thin"
+     },
+     {
+      "v": "thin",
+      "style": {
+       "border": {
+        "all": {
+         "style": "thin"
+        }
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Border medium"
+     },
+     {
+      "v": "medium",
+      "style": {
+       "border": {
+        "all": {
+         "style": "medium"
+        }
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Border thick"
+     },
+     {
+      "v": "thick",
+      "style": {
+       "border": {
+        "all": {
+         "style": "thick"
+        }
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Border dashed"
+     },
+     {
+      "v": "dashed",
+      "style": {
+       "border": {
+        "all": {
+         "style": "dashed"
+        }
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Border double"
+     },
+     {
+      "v": "double",
+      "style": {
+       "border": {
+        "all": {
+         "style": "double"
+        }
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Border per side"
+     },
+     {
+      "v": "Sides",
+      "style": {
+       "border": {
+        "left": {
+         "style": "thick",
+         "color": "FF0000"
+        },
+        "bottom": {
+         "style": "double",
+         "color": "0000FF"
+        }
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Align center"
+     },
+     {
+      "v": "Center",
+      "style": {
+       "align": {
+        "h": "center"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Align right"
+     },
+     {
+      "v": "Right",
+      "style": {
+       "align": {
+        "h": "right"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Align left indent 2"
+     },
+     {
+      "v": "Indented",
+      "style": {
+       "align": {
+        "h": "left",
+        "indent": 2
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Wrap"
+     },
+     {
+      "v": "A long sentence that has to wrap inside a narrow column",
+      "style": {
+       "align": {
+        "wrap": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Rotate 45"
+     },
+     {
+      "v": "Slanted",
+      "style": {
+       "align": {
+        "rotation": 45
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Rotate 90"
+     },
+     {
+      "v": "Up",
+      "style": {
+       "align": {
+        "rotation": 90
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Vertical text"
+     },
+     {
+      "v": "Stacked",
+      "style": {
+       "align": {
+        "rotation": "stacked"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Shrink to fit"
+     },
+     {
+      "v": "Shrinks to fit the narrow column",
+      "style": {
+       "align": {
+        "shrink": true
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Top"
+     },
+     {
+      "v": "Top",
+      "style": {
+       "align": {
+        "v": "top"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Middle"
+     },
+     {
+      "v": "Middle",
+      "style": {
+       "align": {
+        "v": "middle"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Bottom"
+     },
+     {
+      "v": "Bottom",
+      "style": {
+       "align": {
+        "v": "bottom"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Center across"
+     },
+     {
+      "v": "Across",
+      "style": {
+       "align": {
+        "h": "center_across"
+       }
+      }
+     },
+     {
+      "v": null,
+      "style": {
+       "align": {
+        "h": "center_across"
+       }
+      }
+     },
+     {
+      "v": null,
+      "style": {
+       "align": {
+        "h": "center_across"
+       }
+      }
+     }
+    ],
+    [
+     {
+      "v": "Tall row"
+     },
+     {
+      "v": "Tall",
+      "style": {
+       "align": {
+        "v": "middle"
+       }
+      }
+     }
+    ]
+   ]
+  }
+ ],
+ "expect": {
+  "Format": [
+   [
+    "Feature",
+    "Sample"
+   ],
+   [
+    "Bold",
+    "Bold"
+   ],
+   [
+    "Italic",
+    "Italic"
+   ],
+   [
+    "Underline single",
+    "Underline"
+   ],
+   [
+    "Underline double",
+    "Underline"
+   ],
+   [
+    "Strike",
+    "Strike"
+   ],
+   [
+    "Size 18",
+    "Large"
+   ],
+   [
+    "Red bold Courier",
+    "Red"
+   ],
+   [
+    "Yellow fill",
+    "Yellow"
+   ],
+   [
+    "White on blue",
+    "Header"
+   ],
+   [
+    "Border thin",
+    "thin"
+   ],
+   [
+    "Border medium",
+    "medium"
+   ],
+   [
+    "Border thick",
+    "thick"
+   ],
+   [
+    "Border dashed",
+    "dashed"
+   ],
+   [
+    "Border double",
+    "double"
+   ],
+   [
+    "Border per side",
+    "Sides"
+   ],
+   [
+    "Align center",
+    "Center"
+   ],
+   [
+    "Align right",
+    "Right"
+   ],
+   [
+    "Align left indent 2",
+    "Indented"
+   ],
+   [
+    "Wrap",
+    "A long sentence that has to wrap inside a narrow column"
+   ],
+   [
+    "Rotate 45",
+    "Slanted"
+   ],
+   [
+    "Rotate 90",
+    "Up"
+   ],
+   [
+    "Vertical text",
+    "Stacked"
+   ],
+   [
+    "Shrink to fit",
+    "Shrinks to fit the narrow column"
+   ],
+   [
+    "Top",
+    "Top"
+   ],
+   [
+    "Middle",
+    "Middle"
+   ],
+   [
+    "Bottom",
+    "Bottom"
+   ],
+   [
+    "Center across",
+    "Across"
+   ],
+   [
+    "Tall row",
+    "Tall"
+   ]
+  ]
+ },
+ "asserts": [
+  {
+   "sheet": "Format",
+   "cell": "A1",
+   "xpath": "//s:font/s:b",
+   "about": "header cell uses a bold font"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B2",
+   "xpath": "//s:font/s:b",
+   "about": "bold font"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B3",
+   "xpath": "//s:font/s:i",
+   "about": "italic font"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B4",
+   "xpath": "//s:font/s:u[not(@val) or @val='single']",
+   "about": "single underline"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B5",
+   "xpath": "//s:font/s:u[@val='double']",
+   "about": "double underline"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B6",
+   "xpath": "//s:font/s:strike",
+   "about": "strikethrough"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B7",
+   "xpath": "//s:font/s:sz[@val='18']",
+   "about": "font size 18"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B8",
+   "xpath": "//s:font[s:b and s:name[@val='Courier New'] and s:color[substring(@rgb,3)='FF0000']]",
+   "about": "bold red Courier New in one font"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B9",
+   "xpath": "//s:fill/s:patternFill[@patternType='solid']/s:fgColor[substring(@rgb,3)='FFFF00']",
+   "about": "solid yellow fill"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B10",
+   "xpath": "//s:fill/s:patternFill[@patternType='solid']/s:fgColor[substring(@rgb,3)='1F4E79']",
+   "about": "solid dark blue fill"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B11",
+   "xpath": "//s:border[s:left[@style='thin'] and s:right[@style='thin'] and s:top[@style='thin'] and s:bottom[@style='thin']]",
+   "about": "thin border on all four sides"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B12",
+   "xpath": "//s:border[s:left[@style='medium'] and s:right[@style='medium'] and s:top[@style='medium'] and s:bottom[@style='medium']]",
+   "about": "medium border on all four sides"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B13",
+   "xpath": "//s:border[s:left[@style='thick'] and s:right[@style='thick'] and s:top[@style='thick'] and s:bottom[@style='thick']]",
+   "about": "thick border on all four sides"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B14",
+   "xpath": "//s:border[s:left[@style='dashed'] and s:right[@style='dashed'] and s:top[@style='dashed'] and s:bottom[@style='dashed']]",
+   "about": "dashed border on all four sides"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B15",
+   "xpath": "//s:border[s:left[@style='double'] and s:right[@style='double'] and s:top[@style='double'] and s:bottom[@style='double']]",
+   "about": "double border on all four sides"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B16",
+   "xpath": "//s:border[s:left[@style='thick']/s:color[substring(@rgb,3)='FF0000'] and s:bottom[@style='double']/s:color[substring(@rgb,3)='0000FF'] and not(s:top[@style]) and not(s:right[@style])]",
+   "about": "left thick red and bottom double blue only"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B17",
+   "xpath": "//s:xf/s:alignment[@horizontal='center']",
+   "about": "horizontal center"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B18",
+   "xpath": "//s:xf/s:alignment[@horizontal='right']",
+   "about": "horizontal right"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B19",
+   "xpath": "//s:xf/s:alignment[@horizontal='left' and @indent='2']",
+   "about": "left indent 2"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B20",
+   "xpath": "//s:xf/s:alignment[@wrapText='1' or @wrapText='true']",
+   "about": "wrap text"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B21",
+   "xpath": "//s:xf/s:alignment[@textRotation='45']",
+   "about": "rotation 45"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B22",
+   "xpath": "//s:xf/s:alignment[@textRotation='90']",
+   "about": "rotation 90"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B23",
+   "xpath": "//s:xf/s:alignment[@textRotation='255']",
+   "about": "vertical (stacked) text"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B24",
+   "xpath": "//s:xf/s:alignment[@shrinkToFit='1' or @shrinkToFit='true']",
+   "about": "shrink to fit"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B25",
+   "xpath": "//s:xf/s:alignment[@vertical='top']",
+   "about": "vertical top"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B26",
+   "xpath": "//s:xf/s:alignment[@vertical='center']",
+   "about": "vertical middle"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B27",
+   "xpath": "//s:xf[not(s:alignment/@vertical) or s:alignment/@vertical='bottom']",
+   "about": "vertical bottom (the default, so absent or explicit)"
+  },
+  {
+   "sheet": "Format",
+   "cell": "B28",
+   "xpath": "//s:xf/s:alignment[@horizontal='centerContinuous']",
+   "about": "center across selection (B)"
+  },
+  {
+   "sheet": "Format",
+   "cell": "D28",
+   "xpath": "//s:xf/s:alignment[@horizontal='centerContinuous']",
+   "about": "center across selection (blank D keeps the style)"
+  },
+  {
+   "part": "xl/worksheets/*.xml",
+   "xpath": "//s:row[@r='29'][@ht='45' and (@customHeight='1' or @customHeight='true')]",
+   "about": "row height 45 points"
+  },
+  {
+   "part": "xl/worksheets/*.xml",
+   "xpath": "//s:row[@r='2'][@ht='24' and (@customHeight='1' or @customHeight='true')]",
+   "about": "row height 24 points"
+  }
+ ]
+}

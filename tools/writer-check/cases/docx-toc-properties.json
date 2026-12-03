@@ -1,0 +1,110 @@
+{
+  "kind": "docx",
+  "about": "A table of contents over the headings (cached entries with PAGEREF page numbers, dirty so Word rebuilds it) and document properties (title, author, subject, keywords).",
+  "properties": {
+    "title": "Annual Report 2026",
+    "author": "Finance Department",
+    "subject": "Results",
+    "keywords": "report, finance"
+  },
+  "blocks": [
+    {
+      "type": "toc",
+      "levels": "1-3",
+      "read_as": [
+        "Introduction\t2",
+        "Scope\t2",
+        "Results\t3",
+        "الخلاصة\t4"
+      ]
+    },
+    {
+      "type": "page_break"
+    },
+    {
+      "type": "heading",
+      "level": 1,
+      "text": "Introduction"
+    },
+    {
+      "type": "paragraph",
+      "text": "Opening words."
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "Scope"
+    },
+    {
+      "type": "paragraph",
+      "text": "What is covered."
+    },
+    {
+      "type": "page_break"
+    },
+    {
+      "type": "heading",
+      "level": 1,
+      "text": "Results"
+    },
+    {
+      "type": "paragraph",
+      "text": "Numbers."
+    },
+    {
+      "type": "page_break"
+    },
+    {
+      "type": "heading",
+      "level": 1,
+      "text": "الخلاصة",
+      "rtl": true
+    },
+    {
+      "type": "paragraph",
+      "text": "نص."
+    }
+  ],
+  "asserts": [
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:instrText[contains(.,'TOC')] | //w:fldSimple[contains(@w:instr,'TOC')]",
+      "about": "TOC field"
+    },
+    {
+      "part": "docProps/core.xml",
+      "xpath": "//dc:title[.='Annual Report 2026']",
+      "about": "title"
+    },
+    {
+      "part": "docProps/core.xml",
+      "xpath": "//dc:creator[.='Finance Department']",
+      "about": "author"
+    },
+    {
+      "part": "docProps/core.xml",
+      "xpath": "//dc:subject[.='Results']",
+      "about": "subject"
+    },
+    {
+      "part": "docProps/core.xml",
+      "xpath": "//cp:keywords[contains(.,'finance')]",
+      "about": "keywords"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:instrText[contains(.,'PAGEREF _Toc')]",
+      "about": "entries carry PAGEREF fields"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:hyperlink[starts-with(@w:anchor,'_Toc')]",
+      "about": "entries link to the headings"
+    },
+    {
+      "part": "word/document.xml",
+      "xpath": "//w:bookmarkStart[starts-with(@w:name,'_Toc')]",
+      "about": "headings carry _Toc bookmarks"
+    }
+  ]
+}

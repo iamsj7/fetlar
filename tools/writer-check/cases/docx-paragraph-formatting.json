@@ -1,0 +1,25 @@
+{
+  "kind": "docx",
+  "about": "Paragraph layout: alignment, spacing before and after, line spacing, indents (left, first line, hanging), keep with next, page break before.",
+  "blocks": [
+    {"type": "paragraph", "text": "Centered", "align": "center"},
+    {"type": "paragraph", "text": "Right aligned", "align": "right"},
+    {"type": "paragraph", "text": "Justified text that is long enough to wrap onto a second line so that justification is visible on the page when it is printed.", "align": "justify"},
+    {"type": "paragraph", "text": "Spaced 12 pt before and 6 pt after, 1.5 lines", "space_before": 12, "space_after": 6, "line_spacing": 1.5},
+    {"type": "paragraph", "text": "Indented 1 inch, first line 0.5 inch", "indent_left": 1.0, "indent_first": 0.5},
+    {"type": "paragraph", "text": "Hanging indent 0.5 inch", "indent_left": 0.5, "indent_hanging": 0.5},
+    {"type": "paragraph", "text": "Keep with next", "keep_with_next": true},
+    {"type": "paragraph", "text": "Starts on a new page", "page_break_before": true}
+  ],
+  "asserts": [
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:jc[@w:val='center']", "about": "centered"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:jc[@w:val='right' or @w:val='end']", "about": "right aligned"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:jc[@w:val='both']", "about": "justified"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:spacing[@w:before='240' and @w:after='120']", "about": "12 pt before, 6 pt after"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:spacing[@w:line='360' and (@w:lineRule='auto' or not(@w:lineRule))]", "about": "1.5 line spacing"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:ind[(@w:left='1440' or @w:start='1440') and @w:firstLine='720']", "about": "left 1 inch, first line 0.5 inch"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:ind[@w:hanging='720']", "about": "hanging indent"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:keepNext", "about": "keep with next"},
+    {"part": "word/document.xml", "xpath": "//w:pPr/w:pageBreakBefore", "about": "page break before"}
+  ]
+}

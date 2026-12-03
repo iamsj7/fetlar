@@ -1,0 +1,8 @@
+Generation
+Table 1. Net Generation by Source, 2026
+(Thousand Megawatthours)
+Period	Utility Scale			Small Scale	Total		Share
+	Coal	Gas	Solar	 	Utility	All	
+Annual Totals							
+2024	100	200	30	10	330	340	40.0%
+2025	90	210	40	12	340	352	41.0%

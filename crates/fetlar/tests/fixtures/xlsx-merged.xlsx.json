@@ -1,0 +1,116 @@
+{
+ "kind": "xlsx",
+ "pages": [
+  {
+   "page": 1,
+   "title": "Generation",
+   "blocks": [
+    {
+     "type": "heading",
+     "text": "Generation",
+     "rtl": false,
+     "level": 2
+    },
+    {
+     "type": "paragraph",
+     "text": "Table 1. Net Generation by Source, 2026",
+     "rtl": false
+    },
+    {
+     "type": "paragraph",
+     "text": "(Thousand Megawatthours)",
+     "rtl": false
+    },
+    {
+     "type": "table",
+     "text": "Period | Utility Scale |  |  | Small Scale | Total |  | Share\n | Coal | Gas | Solar |   | Utility | All | \nAnnual Totals |  |  |  |  |  |  | \n2024 | 100 | 200 | 30 | 10 | 330 | 340 | 40.0%\n2025 | 90 | 210 | 40 | 12 | 340 | 352 | 41.0%",
+     "rtl": false,
+     "rows": [
+      [
+       "Period",
+       "Utility Scale",
+       "",
+       "",
+       "Small Scale",
+       "Total",
+       "",
+       "Share"
+      ],
+      [
+       "",
+       "Coal",
+       "Gas",
+       "Solar",
+       "\n",
+       "Utility",
+       "All",
+       ""
+      ],
+      [
+       "Annual Totals",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "2024",
+       "100",
+       "200",
+       "30",
+       "10",
+       "330",
+       "340",
+       "40.0%"
+      ],
+      [
+       "2025",
+       "90",
+       "210",
+       "40",
+       "12",
+       "340",
+       "352",
+       "41.0%"
+      ]
+     ],
+     "spans": [
+      {
+       "row": 0,
+       "col": 0,
+       "rowspan": 2,
+       "colspan": 1
+      },
+      {
+       "row": 0,
+       "col": 1,
+       "rowspan": 1,
+       "colspan": 3
+      },
+      {
+       "row": 0,
+       "col": 5,
+       "rowspan": 1,
+       "colspan": 2
+      },
+      {
+       "row": 0,
+       "col": 7,
+       "rowspan": 2,
+       "colspan": 1
+      },
+      {
+       "row": 2,
+       "col": 0,
+       "rowspan": 1,
+       "colspan": 8
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
