@@ -247,38 +247,65 @@ fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
 impl Document {
     /// Markdown: pages separated by `---`.
     pub fn to_markdown(&self, o: &RenderOptions) -> String {
-        let mut out = String::new();
+        let mut out = render::Out::string();
+        self.markdown_out(&mut out, o);
+        out.finish().unwrap_or_default()
+    }
+
+    /// [`to_markdown`](Self::to_markdown), written to `w` as it is produced (the same bytes, without the
+    /// whole text in memory). `w` is not flushed.
+    pub fn write_markdown(
+        &self,
+        o: &RenderOptions,
+        w: &mut dyn std::io::Write,
+    ) -> std::io::Result<()> {
+        let mut out = render::Out::writer(w);
+        self.markdown_out(&mut out, o);
+        out.finish().map(drop)
+    }
+
+    fn markdown_out(&self, out: &mut render::Out, o: &RenderOptions) {
         render_marks::reset_budget();
         for (i, p) in self.pages.iter().enumerate() {
             if i > 0 {
                 out.push_str("\n\n---\n\n");
             }
             render::markdown_into(
-                &mut out,
+                out,
                 &render::with_formulas(&p.blocks, o.formulas),
                 o.normalize,
                 o.md_tables,
                 None,
             );
         }
-        out
     }
 
     /// Plain text: pages separated by form feeds.
     pub fn to_text(&self, o: &RenderOptions) -> String {
-        let mut out = String::new();
+        let mut out = render::Out::string();
+        self.text_out(&mut out, o);
+        out.finish().unwrap_or_default()
+    }
+
+    /// [`to_text`](Self::to_text), written to `w` as it is produced. `w` is not flushed.
+    pub fn write_text(&self, o: &RenderOptions, w: &mut dyn std::io::Write) -> std::io::Result<()> {
+        let mut out = render::Out::writer(w);
+        self.text_out(&mut out, o);
+        out.finish().map(drop)
+    }
+
+    fn text_out(&self, out: &mut render::Out, o: &RenderOptions) {
         for (i, p) in self.pages.iter().enumerate() {
             if i > 0 {
                 out.push('\x0c');
             }
             render::text_into(
-                &mut out,
+                out,
                 &render::with_formulas(&p.blocks, o.formulas),
                 o.normalize,
                 None,
             );
         }
-        out
     }
 
     /// A Word file (.docx) with this document's headings, lists, tables and text, right-to-left text
@@ -307,5 +334,16 @@ impl Document {
         } else {
             serde_json::to_string(self).unwrap_or_default()
         }
+    }
+
+    /// [`to_json`](Self::to_json), serialized straight to `w` (the same bytes). Give a buffered writer;
+    /// `w` is not flushed.
+    pub fn write_json(&self, pretty: bool, w: &mut dyn std::io::Write) -> std::io::Result<()> {
+        let r = if pretty {
+            serde_json::to_writer_pretty(w, self)
+        } else {
+            serde_json::to_writer(w, self)
+        };
+        r.map_err(std::io::Error::from)
     }
 }

@@ -811,10 +811,10 @@ impl Serialize for Block {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut m = s.serialize_map(None)?;
         m.serialize_entry("type", self.kind.as_str())?;
-        let text = if self.text.is_empty() {
-            self.lines().join("\n")
+        let text: std::borrow::Cow<str> = if self.text.is_empty() {
+            self.lines().join("\n").into()
         } else {
-            self.text.clone()
+            self.text.as_str().into()
         };
         m.serialize_entry("text", &text)?;
         m.serialize_entry("rtl", &self.rtl)?;

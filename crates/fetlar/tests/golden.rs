@@ -62,6 +62,39 @@ fn golden_outputs() {
     assert!(failures.is_empty(), "outputs differ: {failures:?}");
 }
 
+/// The writer forms give exactly the bytes of the String forms, with marks and formulas on too.
+#[test]
+fn written_outputs_match_the_strings() {
+    let opts = Options {
+        marks: true,
+        formulas: true,
+        ..Options::default()
+    };
+    for f in fixtures() {
+        let doc = read_path(&f, &opts).unwrap();
+        for ro in [
+            RenderOptions::default(),
+            RenderOptions {
+                normalize: fetlar::Normalize::Llm,
+                md_tables: fetlar::MdTables::Html,
+                formulas: true,
+            },
+        ] {
+            let mut w = Vec::new();
+            doc.write_markdown(&ro, &mut w).unwrap();
+            assert_eq!(w, doc.to_markdown(&ro).into_bytes(), "{}", f.display());
+            let mut w = Vec::new();
+            doc.write_text(&ro, &mut w).unwrap();
+            assert_eq!(w, doc.to_text(&ro).into_bytes(), "{}", f.display());
+        }
+        for pretty in [false, true] {
+            let mut w = Vec::new();
+            doc.write_json(pretty, &mut w).unwrap();
+            assert_eq!(w, doc.to_json(pretty).into_bytes(), "{}", f.display());
+        }
+    }
+}
+
 #[test]
 fn rejects_legacy_and_garbage() {
     let ole = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0, 0, 0];

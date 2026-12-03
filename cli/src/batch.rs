@@ -5,7 +5,7 @@
 //! that failed, with the same meaning as for one file. Every failure and warning is reported on stderr,
 //! prefixed with the input's path.
 
-use crate::{safe, write_output, Job, STACK_SIZE, THREADS_ENV};
+use crate::{safe, Job, OUT_BUF, STACK_SIZE, THREADS_ENV};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -129,7 +129,7 @@ fn one(file: &Path, dest: &Path, job: &Job) -> u8 {
                     return 74;
                 }
                 let written = std::fs::File::create(dest).and_then(|f| {
-                    write_output(&mut std::io::BufWriter::new(f), &text, !job.binary())
+                    job.write_output(&mut std::io::BufWriter::with_capacity(OUT_BUF, f), &text)
                 });
                 match written {
                     Ok(()) => (0, msg),
