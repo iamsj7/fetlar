@@ -19,6 +19,9 @@ use std::collections::{HashMap, HashSet};
 pub(crate) const TOUCH: f64 = 0.005;
 /// End within this many page diagonals of a shape: near (when unambiguous).
 pub(crate) const NEAR: f64 = 0.02;
+/// A text box this many page diagonals from a line (to the nearest point on the segment, not its middle) may be
+/// its label, when no node is nearer.
+pub(crate) const LABEL: f64 = 0.04;
 /// The runner-up must be at least this many times farther than the nearest shape.
 pub(crate) const NEAR_RATIO: f64 = 2.0;
 /// Whether edges found by position are in the default (`On`) output. The labelled-set measurement may turn it off.
@@ -39,6 +42,12 @@ pub(crate) struct ShapeIn {
     pub title: bool,
     /// Reading-order index from the text walker.
     pub order: usize,
+    /// Text with no outline, fill or style of its own (a plain text box): an arrow between two of these
+    /// points at words, it is not a link between boxes.
+    pub plain: bool,
+    /// A decoration (callout, picture without a usable name): never a node, and a line ending on one is not
+    /// tied to a neighbouring node.
+    pub decor: bool,
 }
 
 /// A connector or line the format reader collected.
@@ -167,12 +176,35 @@ struct Resolver<'a> {
     /// Shape is a node candidate (not a lane, not a title).
     node: Vec<bool>,
     ids: HashMap<&'a str, usize>,
+    /// Decorations (callouts, nameless pictures): a line ending on one is tied to no node.
+    decor_grid: Grid,
+    /// Lane shapes: a line ending on the border of one with no node there is tied to the lane itself.
+    lane_grid: &'a Grid,
+    lane: &'a [bool],
     touch: f64,
     near: f64,
 }
 
+/// Distance from a point to the border of a rectangle (inside or outside).
+fn dist_point_border(p: (f64, f64), r: &Rect) -> f64 {
+    let out = dist_point_rect(p, r);
+    if out > 0.0 {
+        return out;
+    }
+    (p.0 - r.x)
+        .min(r.x + r.w - p.0)
+        .min(p.1 - r.y)
+        .min(r.y + r.h - p.1)
+        .max(0.0)
+}
+
 impl Resolver<'_> {
-    fn end(&self, p: (f64, f64), glue: Option<&String>) -> Option<(usize, Found)> {
+    fn end(
+        &self,
+        p: (f64, f64),
+        other: (f64, f64),
+        glue: Option<&String>,
+    ) -> Option<(usize, Found)> {
         if let Some(&i) = glue.and_then(|g| self.ids.get(g.as_str())) {
             return Some((i, Found::Glued));
         }
@@ -185,9 +217,18 @@ impl Resolver<'_> {
             .filter(|&i| self.node[i])
             .map(|i| (dist_point_rect(p, &self.shapes[i].bbox), i))
             .filter(|(d, _)| *d <= 2.0 * self.near)
+            .filter(|&(_, i)| !self.runs_along(p, other, i))
             .collect();
+        // The nearest decoration within reach.
+        let decor = self
+            .decor_grid
+            .query(&pr, 2.0 * self.near)
+            .into_iter()
+            .map(|i| dist_point_rect(p, &self.shapes[i as usize].bbox))
+            .filter(|d| *d <= 2.0 * self.near)
+            .fold(f64::INFINITY, f64::min);
         if hits.is_empty() {
-            return None;
+            return self.on_lane_border(p);
         }
         // Touching: innermost (smallest) box among those the end lies on or inside.
         let area = |i: usize| self.shapes[i].bbox.w * self.shapes[i].bbox.h;
@@ -203,17 +244,65 @@ impl Resolver<'_> {
         if let Some(&(_, i)) = touching {
             return Some((i, Found::Touching));
         }
+        // On a decoration and on no node: the line points at the decoration, not at the node behind it.
+        if decor <= self.touch {
+            return None;
+        }
         hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let (d0, i0) = hits[0];
-        if d0 > self.near {
-            return None;
+        if d0 > self.near || decor <= d0 {
+            return self.on_lane_border(p);
         }
         if let Some(&(d1, _)) = hits.get(1) {
             if d1 < NEAR_RATIO * d0 {
-                return None;
+                // Two shapes about as near: the line ends at the one behind its end, not the one it
+                // is heading towards (the line's own direction breaks the tie, never a guess).
+                let (ux, uy) = (p.0 - other.0, p.1 - other.1);
+                if ux == 0.0 && uy == 0.0 {
+                    return self.on_lane_border(p);
+                }
+                let mut behind = hits.iter().filter(|(_, i)| {
+                    let b = &self.shapes[*i].bbox;
+                    let q = (p.0.clamp(b.x, b.x + b.w), p.1.clamp(b.y, b.y + b.h));
+                    (q.0 - p.0) * ux + (q.1 - p.1) * uy > 0.0
+                });
+                return match (behind.next(), behind.next()) {
+                    (Some(&(d, i)), None) if d <= self.near => Some((i, Found::Near)),
+                    _ => self.on_lane_border(p),
+                };
             }
         }
         Some((i0, Found::Near))
+    }
+
+    /// The line from `p` to `other` runs along the border of shape `i` (a quarter, half and three quarters of
+    /// the way all lie on the border): a caption sitting on the line, not a box the line joins.
+    fn runs_along(&self, p: (f64, f64), other: (f64, f64), i: usize) -> bool {
+        let len = (other.0 - p.0).hypot(other.1 - p.1);
+        if len <= 6.0 * self.touch {
+            return false;
+        }
+        [0.25, 0.5, 0.75].iter().all(|t| {
+            let q = (p.0 + (other.0 - p.0) * t, p.1 + (other.1 - p.1) * t);
+            dist_point_border(q, &self.shapes[i].bbox) <= self.touch
+        })
+    }
+
+    /// A container (a box holding other shapes): an arrow that ends on its border, where no node is, goes to
+    /// the container itself.
+    fn on_lane_border(&self, p: (f64, f64)) -> Option<(usize, Found)> {
+        let mut best: Option<(f64, usize)> = None;
+        for j in self.lane_grid.query(&point_rect(p), self.touch) {
+            let j = j as usize;
+            if !self.lane[j] {
+                continue;
+            }
+            let d = dist_point_border(p, &self.shapes[j].bbox);
+            if d <= self.touch && best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, j));
+            }
+        }
+        best.map(|(_, j)| (j, Found::Touching))
     }
 }
 
@@ -274,6 +363,7 @@ pub(crate) fn build(
         return Vec::new();
     }
     let (touch, near) = (TOUCH * diag, NEAR * diag);
+    let label_tol = LABEL * diag;
     let near_ok = match mode {
         DiagramMode::Strict | DiagramMode::Off => false,
         DiagramMode::On => NEAR_IN_DEFAULT,
@@ -285,6 +375,7 @@ pub(crate) fn build(
         .iter()
         .map(|s| {
             !s.title
+                && !s.decor
                 && (has_text(&s.text) || is_flowchart(&s.preset))
                 && s.bbox.x.is_finite()
                 && s.bbox.y.is_finite()
@@ -350,11 +441,25 @@ pub(crate) fn build(
             ids.insert(s.id.as_str(), i);
         }
     }
+    let mut decor_grid = Grid::new(&page, 2.0 * near);
+    for (i, s) in shapes.iter().enumerate() {
+        if s.decor
+            && s.bbox.x.is_finite()
+            && s.bbox.y.is_finite()
+            && s.bbox.w >= 0.0
+            && s.bbox.h >= 0.0
+        {
+            decor_grid.insert(i as u32, &s.bbox);
+        }
+    }
     let r = Resolver {
         shapes,
         grid,
         node,
         ids,
+        decor_grid,
+        lane_grid: &lane_grid,
+        lane: &lane_shape,
         touch,
         near,
     };
@@ -365,11 +470,17 @@ pub(crate) fn build(
     let mut shape_unresolved = vec![0usize; shapes.len()];
     for (li, l) in lines.iter().enumerate() {
         let keep = |e: Option<(usize, Found)>| e.filter(|(_, f)| *f != Found::Near || near_ok);
-        let a = keep(r.end(l.p0, l.st.as_ref()));
-        let b = keep(r.end(l.p1, l.end.as_ref()));
+        let a = keep(r.end(l.p0, l.p1, l.st.as_ref()));
+        let b = keep(r.end(l.p1, l.p0, l.end.as_ref()));
         match (a, b) {
             (Some((i, fi)), Some((j, fj))) => {
                 if i == j {
+                    continue;
+                }
+                // A line between two plain text boxes that no connector is glued to at both ends points at words (or
+                // divides columns): it is not a link between boxes.
+                if shapes[i].plain && shapes[j].plain && fi != Found::Glued && fj != Found::Glued {
+                    page_unresolved += 1;
                     continue;
                 }
                 let found = if fi == Found::Near || fj == Found::Near {
@@ -399,6 +510,26 @@ pub(crate) fn build(
             (None, None) => page_unresolved += 1,
         }
     }
+    // Several lines between the same two shapes, when one of them is a column of lines of text: each arrow
+    // points at a line of the column, not at the box. (Two glued connectors are the author's own doing.)
+    let mut pair_count: HashMap<(usize, usize), usize> = HashMap::new();
+    for e in &edges {
+        if e.found != Found::Glued {
+            *pair_count
+                .entry((e.from.min(e.to), e.from.max(e.to)))
+                .or_default() += 1;
+        }
+    }
+    let column = |i: usize| shapes[i].text.lines().count() >= 3;
+    edges.retain(|e| {
+        let multi = e.found != Found::Glued
+            && pair_count.get(&(e.from.min(e.to), e.from.max(e.to))) > Some(&1)
+            && (column(e.from) || column(e.to));
+        if multi {
+            page_unresolved += 1;
+        }
+        !multi
+    });
     if edges.is_empty() {
         return Vec::new();
     }
@@ -422,7 +553,7 @@ pub(crate) fn build(
             for (ei, e) in edges.iter().enumerate() {
                 let l = &lines[e.line];
                 let d = dist_point_segment(c, l.p0, l.p1);
-                if d <= near && pick.is_none_or(|(pd, _)| d < pd) {
+                if d <= label_tol && pick.is_none_or(|(pd, _)| d < pd) {
                     pick = Some((d, ei));
                 }
             }
@@ -506,7 +637,7 @@ pub(crate) fn build(
                 .query(&point_rect(c), 0.0)
                 .into_iter()
                 .map(|j| j as usize)
-                .filter(|&j| dist_point_rect(c, &shapes[j].bbox) == 0.0)
+                .filter(|&j| !in_graph[j] && dist_point_rect(c, &shapes[j].bbox) == 0.0)
                 .min_by(|&a, &b| {
                     area(&shapes[a].bbox)
                         .total_cmp(&area(&shapes[b].bbox))
@@ -700,6 +831,8 @@ mod tests {
             preset: preset.map(String::from),
             title: false,
             order,
+            plain: false,
+            decor: false,
         }
     }
 
@@ -850,7 +983,8 @@ mod tests {
         ];
         let lines = vec![
             ln("l1", (0.5e6, 1.0e6), (0.5e6, 3.0e6), Some("a"), Some("c")),
-            ln("l2", (0.5e6, 0.5e6), (1.1e6, 0.5e6), Some("a"), None),
+            // Along the gap: neither box is in the direction the line points, so it stays unresolved.
+            ln("l2", (1.1e6, 0.3e6), (1.1e6, 0.7e6), None, None),
         ];
         let out = build(&shapes, &lines, page(), DiagramMode::All, false);
         assert_eq!(out.len(), 1);
@@ -1159,5 +1293,171 @@ mod tests {
             Some("b"),
         )];
         assert!(!build(&shapes, &lines, page(), DiagramMode::All, false).is_empty());
+    }
+
+    // ---- tuning rules (labelled-set measurement) ----
+
+    #[test]
+    fn near_tie_broken_by_line_direction() {
+        // Short arrow in the 0.32 M gap between A and B, 0.1 M and 0.2 M from the boxes: ends are each nearer
+        // one box than the other by less than the ratio, so only the direction decides.
+        let shapes = vec![
+            sh("a", "A", 0.0, 0.0, 1.0e6, 1.0e6, Some("rect"), 0),
+            sh("b", "B", 1.32e6, 0.0, 1.0e6, 1.0e6, Some("rect"), 1),
+        ];
+        let lines = vec![ln("l", (1.11e6, 0.5e6), (1.21e6, 0.5e6), None, None)];
+        let out = build(&shapes, &lines, page(), DiagramMode::On, false);
+        let d = &out[0].diagram;
+        assert_eq!(d.edges.len(), 1);
+        assert_eq!(d.edges[0].found, Found::Near);
+        assert_eq!(
+            (d.nodes[0].text.as_str(), d.nodes[1].text.as_str()),
+            ("A", "B")
+        );
+        // Zero length: no direction, so no guess.
+        let lines = vec![ln("l", (1.16e6, 0.5e6), (1.16e6, 0.5e6), None, None)];
+        assert!(build(&shapes, &lines, page(), DiagramMode::On, false).is_empty());
+    }
+
+    #[test]
+    fn label_on_a_diagonal_uses_distance_to_the_segment() {
+        let shapes = vec![
+            sh("a", "A", 1.0e6, 0.5e6, 1.5e6, 0.8e6, Some("rect"), 0),
+            sh("b", "B", 6.0e6, 4.5e6, 1.5e6, 0.8e6, Some("rect"), 1),
+            // 0.3 M (about 2.6% of the diagonal) off the middle of the diagonal, on the outer side.
+            sh("t", "Yes", 3.6e6, 2.2e6, 0.6e6, 0.3e6, Some("rect"), 2),
+        ];
+        let lines = vec![ln(
+            "l",
+            (2.5e6, 1.3e6),
+            (6.0e6, 4.9e6),
+            Some("a"),
+            Some("b"),
+        )];
+        let out = build(&shapes, &lines, page(), DiagramMode::On, false);
+        assert_eq!(out[0].diagram.edges[0].label.as_deref(), Some("Yes"));
+    }
+
+    #[test]
+    fn plain_text_columns_are_not_nodes() {
+        let mut left = sh("l", "A\nB\nC", 1.0e6, 1.0e6, 1.0e6, 3.0e6, None, 0);
+        let mut right = sh("r", "D\nX\nZ", 4.0e6, 1.0e6, 1.0e6, 3.0e6, None, 1);
+        left.plain = true;
+        right.plain = true;
+        let lines = vec![
+            ln("1", (2.0e6, 1.5e6), (4.0e6, 1.5e6), None, None),
+            ln("2", (2.0e6, 2.5e6), (4.0e6, 2.5e6), None, None),
+            ln("3", (2.0e6, 3.5e6), (4.0e6, 3.5e6), None, None),
+        ];
+        let shapes = vec![left, right];
+        assert!(build(&shapes, &lines, page(), DiagramMode::All, false).is_empty());
+        // Drawn boxes with several lines of text and several arrows between them: still a column, not a link.
+        let mut shapes = shapes;
+        shapes[0].plain = false;
+        shapes[1].plain = false;
+        assert!(build(&shapes, &lines, page(), DiagramMode::All, false).is_empty());
+        // One arrow between drawn boxes is an edge.
+        let one = [lines[0].p0, lines[0].p1];
+        let lines = vec![ln("1", one[0], one[1], None, None)];
+        assert_eq!(
+            build(&shapes, &lines, page(), DiagramMode::All, false).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn arrow_between_plain_text_boxes_is_text_unless_glued_both_ends() {
+        let mut a = sh("a", "Argument", 1.0e6, 1.0e6, 2.0e6, 0.6e6, None, 0);
+        let mut b = sh("b", "big = max(x)", 5.0e6, 1.0e6, 2.0e6, 0.6e6, None, 1);
+        a.plain = true;
+        b.plain = true;
+        let shapes = vec![a, b];
+        let touching = vec![ln("l", (3.0e6, 1.3e6), (5.0e6, 1.3e6), None, None)];
+        assert!(build(&shapes, &touching, page(), DiagramMode::On, false).is_empty());
+        let glued = vec![ln(
+            "l",
+            (3.0e6, 1.3e6),
+            (5.0e6, 1.3e6),
+            Some("a"),
+            Some("b"),
+        )];
+        assert_eq!(
+            build(&shapes, &glued, page(), DiagramMode::On, false).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn line_ending_on_a_decoration_is_not_tied_to_the_node_behind() {
+        let mut bubble = sh(
+            "c",
+            "if x < 3",
+            3.0e6,
+            1.0e6,
+            2.0e6,
+            1.0e6,
+            Some("wedgeEllipseCallout"),
+            2,
+        );
+        bubble.decor = true;
+        let shapes = vec![
+            sh("a", "A", 0.0, 1.0e6, 2.0e6, 1.0e6, Some("rect"), 0),
+            sh("b", "B", 4.0e6, 1.0e6, 3.0e6, 1.0e6, Some("rect"), 1),
+            bubble,
+        ];
+        // The end lies on the bubble, which lies over B: no edge to B. The decoration is not a node either.
+        let lines = vec![ln("l", (2.0e6, 1.5e6), (3.0e6, 1.5e6), None, None)];
+        assert!(build(&shapes, &lines, page(), DiagramMode::All, false).is_empty());
+        // On B itself (outside the bubble) it is an edge.
+        let lines = vec![ln("l", (2.0e6, 1.5e6), (6.0e6, 1.5e6), None, None)];
+        assert_eq!(
+            build(&shapes, &lines, page(), DiagramMode::All, false).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn arrow_ending_on_a_containers_border_goes_to_the_container() {
+        let shapes = vec![
+            sh(
+                "box",
+                "Software",
+                3.0e6,
+                1.0e6,
+                5.0e6,
+                4.0e6,
+                Some("rect"),
+                0,
+            ),
+            sh("c", "CPU", 3.5e6, 2.0e6, 1.5e6, 1.0e6, Some("rect"), 1),
+            sh("m", "Memory", 3.5e6, 3.8e6, 1.5e6, 1.0e6, Some("rect"), 2),
+            sh("io", "Devices", 0.5e6, 2.0e6, 1.5e6, 1.0e6, Some("rect"), 3),
+        ];
+        let lines = vec![ln("l", (2.0e6, 2.5e6), (3.0e6, 2.5e6), None, None)];
+        let out = build(&shapes, &lines, page(), DiagramMode::On, false);
+        let d = &out[0].diagram;
+        let texts: Vec<&str> = d.nodes.iter().map(|n| n.text.as_str()).collect();
+        assert!(texts.contains(&"Software") && texts.contains(&"Devices"));
+        assert_eq!(d.edges.len(), 1);
+        assert!(d.lanes.is_empty());
+        // Into the container's middle, where a node is, it is that node.
+        let lines = vec![ln("l", (2.0e6, 2.5e6), (3.6e6, 2.5e6), None, None)];
+        let out = build(&shapes, &lines, page(), DiagramMode::On, false);
+        assert!(out[0].diagram.nodes.iter().any(|n| n.text == "CPU"));
+    }
+
+    #[test]
+    fn caption_lying_along_a_line_is_not_its_end() {
+        // The arrow runs along the bottom of the caption "SQL" and ends in the gap before B.
+        let shapes = vec![
+            sh("a", "A", 0.0, 0.0, 1.0e6, 1.0e6, Some("rect"), 0),
+            sh("t", "SQL", 1.5e6, 0.2e6, 2.0e6, 0.3e6, Some("rect"), 1),
+            sh("b", "B", 5.2e6, 0.0, 1.0e6, 1.0e6, Some("rect"), 2),
+        ];
+        let lines = vec![ln("l", (1.0e6, 0.5e6), (5.2e6, 0.5e6), None, None)];
+        let out = build(&shapes, &lines, page(), DiagramMode::All, false);
+        let d = &out[0].diagram;
+        let texts: Vec<&str> = d.nodes.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(texts, ["A", "B"]);
     }
 }

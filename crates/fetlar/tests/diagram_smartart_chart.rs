@@ -137,9 +137,26 @@ fn process_smartart_flow() {
 }
 
 #[test]
+fn list_layout_is_a_diagram_block() {
+    // vList2 and default are built-in list layouts: a diagram block (nested list), not a flat list.
+    for layout in ["vList2", "default"] {
+        let data = smartart_deck(
+            &format!("urn:microsoft.com/office/officeart/2005/8/layout/{layout}"),
+            &[("d", ""), ("1", "One"), ("2", "Two"), ("3", "Sub")],
+            &[("d", "1", 0), ("d", "2", 1), ("2", "3", 0)],
+        );
+        let d = first_diagram(data);
+        assert_eq!(
+            d.diagram.as_ref().unwrap().kind,
+            fetlar::DiagramKind::Hierarchy
+        );
+    }
+}
+
+#[test]
 fn unknown_layout_stays_a_flat_list() {
     let data = smartart_deck(
-        "urn:microsoft.com/office/officeart/2005/8/layout/default",
+        "urn:microsoft.com/office/officeart/2005/8/layout/somethingNew9",
         &[("d", ""), ("1", "One"), ("2", "Two")],
         &[("d", "1", 0), ("d", "2", 1)],
     );

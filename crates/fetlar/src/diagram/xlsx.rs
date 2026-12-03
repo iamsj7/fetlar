@@ -209,5 +209,7 @@ fn item(
         preset: prst,
         title: false,
         order: 0,
+        plain: false,
+        decor: false,
     });
 }

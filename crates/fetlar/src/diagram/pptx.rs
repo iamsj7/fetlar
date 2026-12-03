@@ -163,6 +163,8 @@ fn sp(sh: Node, cur: &Xf, shapes: &mut Vec<ShapeIn>, lines: &mut Vec<LineIn>) {
         return;
     }
     let ph = path(sh, &[(P, "nvSpPr"), (P, "nvPr"), (P, "ph")]).is_some();
+    let plain = has_text && is_plain(sh, sp_pr);
+    let decor = prst.as_deref().is_some_and(is_callout);
     shapes.push(ShapeIn {
         id,
         key: sh.id().get_usize(),
@@ -172,6 +174,8 @@ fn sp(sh: Node, cur: &Xf, shapes: &mut Vec<ShapeIn>, lines: &mut Vec<LineIn>) {
         preset: prst,
         title: ph,
         order: 0,
+        plain,
+        decor,
     });
 }
 
@@ -218,21 +222,70 @@ fn pic(sh: Node, cur: &Xf, shapes: &mut Vec<ShapeIn>) {
         .unwrap_or("")
         .trim()
         .to_string();
-    if alt.is_empty() {
-        return;
-    }
     let Some(x) = path(sh, &[(P, "spPr"), (A, "xfrm")]).and_then(xfrm) else {
         return;
     };
     let rtl = crate::util::rtl_text(&alt);
+    // A picture whose name is a file name says nothing: it is a decoration.
+    let decor = alt.is_empty() || file_name_like(&alt);
     shapes.push(ShapeIn {
         id: id_of(nv),
         key: sh.id().get_usize(),
-        text: alt,
+        text: if decor { String::new() } else { alt },
         rtl,
         bbox: page_box(&x.xf().then(cur)),
         preset: Some("rect".into()),
         title: false,
         order: 0,
+        plain: false,
+        decor,
     });
+}
+
+/// Callout presets (`wedgeRoundRectCallout`, `borderCallout1`, `cloudCallout` ...): speech bubbles and notes.
+fn is_callout(p: &str) -> bool {
+    p.ends_with("Callout") || p.contains("Callout")
+}
+
+/// "source2.png", "image1.jpeg", "IMG_0034.jpg": a name the camera or the tool gave (a file name with a
+/// digit in it), not a description. "database.png" still says something.
+fn file_name_like(alt: &str) -> bool {
+    let a = alt.trim().to_ascii_lowercase();
+    let ext = [
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".emf", ".wmf", ".webp",
+    ];
+    ext.iter().any(|e| a.ends_with(e)) && a.chars().any(|c| c.is_ascii_digit())
+}
+
+/// No fill, no outline and no theme style: a text box that is only words.
+fn is_plain(sh: Node, sp_pr: Node) -> bool {
+    if child(sh, P, "style").is_some() {
+        return false;
+    }
+    let filled = ["solidFill", "gradFill", "blipFill", "pattFill"]
+        .iter()
+        .any(|f| child(sp_pr, A, f).is_some());
+    let outlined = child(sp_pr, A, "ln").is_some_and(|ln| {
+        ["solidFill", "gradFill", "pattFill"]
+            .iter()
+            .any(|f| child(ln, A, f).is_some())
+    });
+    !filled && !outlined
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decorations() {
+        assert!(is_callout("wedgeRoundRectCallout"));
+        assert!(is_callout("borderCallout1"));
+        assert!(is_callout("cloudCallout"));
+        assert!(!is_callout("rect"));
+        assert!(file_name_like("source2.png"));
+        assert!(file_name_like("IMG_0034.JPG"));
+        assert!(!file_name_like("database.png"));
+        assert!(!file_name_like("A server rack with 3 units"));
+    }
 }

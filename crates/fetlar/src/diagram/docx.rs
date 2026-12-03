@@ -174,5 +174,7 @@ fn wsp<'a, 'i>(
         preset: prst,
         title: false,
         order: 0,
+        plain: false,
+        decor: false,
     });
 }

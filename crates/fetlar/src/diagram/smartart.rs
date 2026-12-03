@@ -10,16 +10,48 @@ use std::collections::{HashMap, HashSet};
 
 const MAX_DEPTH: usize = 64;
 
-/// What the layout is, from its `uniqueId` ("urn:microsoft.com/office/officeart/2005/8/layout/orgChart1").
+/// What the layout is, from its `uniqueId` ("urn:microsoft.com/office/officeart/2005/8/layout/orgChart1"): the
+/// built-in families. Hierarchies, cycles and processes keep their meaning. Lists (default, vList, hList,
+/// block, lines, tables ...) are trees of text read as nested lists, so they are hierarchies. Relationship
+/// layouts (venn, radial, matrix, pyramid, target, funnel, balance, gear) have no order or parent in the
+/// picture: `Other`. A layout this does not know stays None (the flat list is used).
 fn layout_kind(unique_id: &str) -> Option<DiagramKind> {
     let id = unique_id.to_ascii_lowercase();
     let name = id.rsplit('/').next().unwrap_or(&id);
-    if name.contains("hierarchy") || name.contains("orgchart") {
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    if has(&["hierarchy", "orgchart", "organizationalchart"]) {
         Some(DiagramKind::Hierarchy)
-    } else if name.contains("cycle") {
+    } else if has(&["cycle"]) {
         Some(DiagramKind::Cycle)
-    } else if name.contains("process") || name.contains("chevron") || name.contains("arrow") {
-        Some(DiagramKind::Flow)
+    } else if has(&["process", "chevron", "arrow", "equation", "steps", "funnel"]) {
+        Some(if name.contains("funnel") {
+            DiagramKind::Other
+        } else {
+            DiagramKind::Flow
+        })
+    } else if has(&[
+        "venn", "radial", "matrix", "pyramid", "target", "balance", "gear", "cluster",
+    ]) {
+        Some(DiagramKind::Other)
+    } else if name == "default"
+        || has(&[
+            "list",
+            "block",
+            "lines",
+            "table",
+            "grid",
+            "tab",
+            "hexagon",
+            "bullet",
+            "picture",
+            "vertical",
+            "horizontal",
+            "stacked",
+            "ribbon",
+            "snapshot",
+        ])
+    {
+        Some(DiagramKind::Hierarchy)
     } else {
         None
     }
@@ -209,4 +241,32 @@ pub(crate) fn smartart(
         lanes: Vec::new(),
         unresolved: 0,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn k(name: &str) -> Option<DiagramKind> {
+        layout_kind(&format!(
+            "urn:microsoft.com/office/officeart/2005/8/layout/{name}"
+        ))
+    }
+
+    #[test]
+    fn layout_families() {
+        assert_eq!(k("orgChart1"), Some(DiagramKind::Hierarchy));
+        assert_eq!(k("hierarchy3"), Some(DiagramKind::Hierarchy));
+        assert_eq!(k("process1"), Some(DiagramKind::Flow));
+        assert_eq!(k("hProcess9"), Some(DiagramKind::Flow));
+        assert_eq!(k("chevron1"), Some(DiagramKind::Flow));
+        assert_eq!(k("cycle2"), Some(DiagramKind::Cycle));
+        assert_eq!(k("vList2"), Some(DiagramKind::Hierarchy));
+        assert_eq!(k("vList3"), Some(DiagramKind::Hierarchy));
+        assert_eq!(k("default"), Some(DiagramKind::Hierarchy));
+        assert_eq!(k("venn1"), Some(DiagramKind::Other));
+        assert_eq!(k("radial1"), Some(DiagramKind::Other));
+        assert_eq!(k("pyramid1"), Some(DiagramKind::Other));
+        assert_eq!(k("somethingNew9"), None);
+    }
 }
