@@ -224,6 +224,163 @@ pub(crate) fn scan(
     emit(Msg::End { body_tag, body }).then_some(())
 }
 
+/// The wrapping start tags of the pieces, with their prefixed namespace declarations (`xmlns:p="…"`): Word
+/// declares 30 to 45 of them on the document and a piece uses a few. The parser looks a prefix up through every
+/// declaration in scope, so each piece is wrapped with only the declarations of the prefixes it may use.
+/// Dropping one cannot change what a name means: a prefix that is used but no longer declared is an error,
+/// and any error reads the part whole.
+pub(crate) struct Wrap<'a> {
+    head: &'a str,
+    /// The declarations: the prefix, and the bytes of the attribute with the space before it.
+    decls: Vec<(&'a [u8], Range<usize>)>,
+    /// Declaration index by prefix (the last one when a prefix is declared twice: all of them are kept).
+    index: rustc_hash::FxHashMap<&'a [u8], Vec<usize>>,
+    /// The declarations the wrapping tags use themselves (their names and attributes).
+    own: Vec<bool>,
+}
+
+impl<'a> Wrap<'a> {
+    /// The start tags `head` (one or more, as written in the part) and their end tags `tail`.
+    pub(crate) fn new(head: &'a str, tail: &'a str) -> Wrap<'a> {
+        let decls = head_decls(head).unwrap_or_default();
+        let mut index: rustc_hash::FxHashMap<&'a [u8], Vec<usize>> = Default::default();
+        for (i, (p, _)) in decls.iter().enumerate() {
+            index.entry(*p).or_default().push(i);
+        }
+        let mut wrap = Wrap {
+            head,
+            decls,
+            index,
+            own: Vec::new(),
+        };
+        let mut own = vec![false; wrap.decls.len()];
+        let never = || false;
+        wrap.mark_used(head.as_bytes(), &mut own, &never);
+        wrap.mark_used(tail.as_bytes(), &mut own, &never);
+        wrap.own = own;
+        wrap
+    }
+
+    /// The start tags for `piece`, onto `out`. `over_time` stops the look at the piece (every declaration is
+    /// then kept).
+    pub(crate) fn head_for(&self, piece: &str, out: &mut String, over_time: &dyn Fn() -> bool) {
+        if self.decls.is_empty() {
+            out.push_str(self.head);
+            return;
+        }
+        let mut used = self.own.clone();
+        self.mark_used(piece.as_bytes(), &mut used, over_time);
+        let mut at = 0;
+        for ((_, r), keep) in self.decls.iter().zip(&used) {
+            if *keep {
+                continue;
+            }
+            out.push_str(self.head.get(at..r.start).unwrap_or_default());
+            at = r.end;
+        }
+        out.push_str(self.head.get(at..).unwrap_or_default());
+    }
+
+    /// Marks in `used` the declarations whose prefix is written before a `:` that starts a tag, an end tag or an
+    /// attribute (after `<`, `/` or white space) in `b`. Only declared prefixes count, so the work per colon is
+    /// one hash lookup whatever `b` holds; the look stops once every declaration is used, or on `over_time`
+    /// (then all are marked). Colons in text may mark more: harmless, only more declarations are kept.
+    fn mark_used(&self, b: &[u8], used: &mut [bool], over_time: &dyn Fn() -> bool) {
+        let mut left = used.iter().filter(|u| !**u).count();
+        for (n, colon) in memchr::memchr_iter(b':', b).enumerate() {
+            if left == 0 {
+                return;
+            }
+            if n % 4096 == 4095 && over_time() {
+                used.iter_mut().for_each(|u| *u = true);
+                return;
+            }
+            let mut s = colon;
+            while s > 0
+                && b.get(s - 1)
+                    .is_some_and(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+            {
+                s -= 1;
+            }
+            if s == colon || s == 0 {
+                continue;
+            }
+            if !matches!(
+                b.get(s - 1),
+                Some(b'<' | b'/' | b' ' | b'\t' | b'\r' | b'\n')
+            ) {
+                continue;
+            }
+            let Some(ids) = b.get(s..colon).and_then(|p| self.index.get(p)) else {
+                continue;
+            };
+            for &i in ids {
+                if let Some(u) = used.get_mut(i).filter(|u| !**u) {
+                    *u = true;
+                    left -= 1;
+                }
+            }
+        }
+    }
+}
+
+/// The prefixed namespace declarations of a run of start tags; None when the tags are not plain
+/// `name="value"` attribute lists (then nothing is dropped).
+fn head_decls(head: &str) -> Option<Vec<(&[u8], Range<usize>)>> {
+    let b = head.as_bytes();
+    let ws = |c: u8| matches!(c, b' ' | b'\t' | b'\r' | b'\n');
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b.get(i) != Some(&b'<') {
+            return None;
+        }
+        i += 1;
+        while b.get(i).is_some_and(|&c| !ws(c) && c != b'>' && c != b'/') {
+            i += 1;
+        }
+        loop {
+            let space = i;
+            while b.get(i).is_some_and(|&c| ws(c)) {
+                i += 1;
+            }
+            match b.get(i)? {
+                b'>' => {
+                    i += 1;
+                    break;
+                }
+                b'/' => return None,
+                _ => {}
+            }
+            if i == space {
+                return None; // attributes are separated by white space
+            }
+            let k0 = i;
+            while b.get(i).is_some_and(|&c| c != b'=' && !ws(c) && c != b'>') {
+                i += 1;
+            }
+            let key = b.get(k0..i)?;
+            while b.get(i).is_some_and(|&c| ws(c)) {
+                i += 1;
+            }
+            if b.get(i) != Some(&b'=') {
+                return None;
+            }
+            i += 1;
+            while b.get(i).is_some_and(|&c| ws(c)) {
+                i += 1;
+            }
+            let q = *b.get(i).filter(|&&c| c == b'"' || c == b'\'')?;
+            let end = i + 1 + memchr::memchr(q, b.get(i + 1..)?)?;
+            i = end + 1;
+            if let Some(prefix) = key.strip_prefix(b"xmlns:") {
+                out.push((prefix, space..i));
+            }
+        }
+    }
+    Some(out)
+}
+
 /// The part cut into pieces at once: the messages of [`scan`], or None when it should be read whole.
 pub(crate) fn cut(src: &str, over_time: &dyn Fn() -> bool) -> Option<Vec<Msg>> {
     let mut out = Vec::new();
@@ -346,5 +503,79 @@ mod tests {
         for r in &p {
             assert!(xml[r.clone()].ends_with("</w:p>"));
         }
+    }
+
+    #[test]
+    fn pieces_are_wrapped_with_the_declarations_they_may_use() {
+        let head = concat!(
+            r#"<w:document xmlns:wpc="u1" xmlns:mc="u2" xmlns:w="u3"  xmlns:w14='u4'"#,
+            "\n\t",
+            r#"xmlns:r="u5" xmlns="u6" mc:Ignorable="w14 wp14"><w:body xmlns:wp="u7">"#
+        );
+        let tail = "</w:body></w:document>";
+        let wrap = Wrap::new(head, tail);
+        let names: Vec<&[u8]> = wrap.decls.iter().map(|(p, _)| *p).collect();
+        assert_eq!(names, [&b"wpc"[..], b"mc", b"w", b"w14", b"r", b"wp"]);
+        let mut out = String::new();
+        wrap.head_for(
+            r#"<w:p><w:r r:id="x"><w:t>Note: a:b</w:t></w:r></w:p>"#,
+            &mut out,
+            &|| false,
+        );
+        assert_eq!(
+            out,
+            concat!(
+                r#"<w:document xmlns:mc="u2" xmlns:w="u3""#,
+                "\n\t",
+                r#"xmlns:r="u5" xmlns="u6" mc:Ignorable="w14 wp14"><w:body>"#
+            )
+        );
+        out.clear();
+        wrap.head_for(
+            "<w:p>\n<wp:inline\tw14:paraId='1'/></w:p>",
+            &mut out,
+            &|| false,
+        );
+        assert!(out.contains(r#"xmlns:w14='u4'"#) && out.contains(r#"xmlns:wp="u7""#));
+        assert!(!out.contains("wpc") && !out.contains("xmlns:r="));
+        // Tags that are not plain attribute lists keep every declaration.
+        for odd in [
+            r#"<w:document xmlns:a="1"/>"#,
+            r#"<w:document xmlns:a="1"xmlns:b="2">"#,
+            "<w:document a>",
+        ] {
+            let w = Wrap::new(odd, "");
+            out.clear();
+            w.head_for("<w:p/>", &mut out, &|| false);
+            assert_eq!(out, odd);
+        }
+    }
+
+    #[test]
+    fn many_distinct_prefixes_in_a_piece_cost_little() {
+        let head = r#"<w:document xmlns:w="u" xmlns:r="v" xmlns:x1="a"><w:body>"#;
+        let wrap = Wrap::new(head, "</w:body></w:document>");
+        let mut piece = String::from("<w:p>");
+        for i in 0..100_000 {
+            piece.push_str(&format!("<p{i}:a/>"));
+        }
+        piece.push_str("</w:p>");
+        let t0 = std::time::Instant::now();
+        let mut out = String::new();
+        wrap.head_for(&piece, &mut out, &|| false);
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            t0.elapsed()
+        );
+        assert_eq!(out, r#"<w:document xmlns:w="u"><w:body>"#);
+        // Once every declaration is used the look stops; on the time limit all are kept.
+        let all = format!("<w:p r:x='1'><x1:a/>{piece}");
+        out.clear();
+        wrap.head_for(&all, &mut out, &|| false);
+        assert_eq!(out, head);
+        out.clear();
+        wrap.head_for(&piece, &mut out, &|| true);
+        assert_eq!(out, head);
     }
 }
