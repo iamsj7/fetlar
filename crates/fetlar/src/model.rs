@@ -219,6 +219,11 @@ pub enum Extra {
         range: String,
         rule: String,
     },
+    /// A watermark of the page header: the words of a text watermark, or the alt text of a picture one.
+    Watermark {
+        text: String,
+        picture: bool,
+    },
 }
 
 impl Block {

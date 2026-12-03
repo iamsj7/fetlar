@@ -286,6 +286,20 @@ impl Extra {
                 }
                 m.serialize_entry("conditional_format", &F { range, rule })
             }
+            Extra::Watermark { text, picture } => {
+                #[derive(Serialize)]
+                struct W<'a> {
+                    text: &'a str,
+                    picture: bool,
+                }
+                m.serialize_entry(
+                    "watermark",
+                    &W {
+                        text,
+                        picture: *picture,
+                    },
+                )
+            }
         }
     }
 }

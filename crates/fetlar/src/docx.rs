@@ -132,6 +132,8 @@ pub struct Docx<'p> {
     hidden: bool,
     /// Read formatting and annotations (`--marks`).
     marks: bool,
+    /// A header part is being read (its watermarks are annotations with `--marks`, not text).
+    in_header: bool,
     /// Comment ids in the order they are met, with their labels ("c1").
     comment_ids: Vec<String>,
     /// Position of each comment id in `comment_ids`.
@@ -275,6 +277,7 @@ impl<'p> Docx<'p> {
             depth: 0,
             hidden,
             marks,
+            in_header: false,
             comment_ids: Vec::new(),
             comment_index: HashMap::new(),
             mark_total: 0,
@@ -901,6 +904,10 @@ impl<'p> Docx<'p> {
     fn drawing(&mut self, el: Node, extras: &mut Vec<Block>) {
         let stop = (W, "txbxContent");
         for txbx in iter_outside(el, W, "txbxContent", stop) {
+            // A WordArt watermark in a header is reported as a watermark (`--marks`), not as text.
+            if self.marks && self.in_header && txbx.ancestors().any(is_watermark_shape) {
+                continue;
+            }
             let b = self.blocks(txbx);
             extras.extend(b);
         }
@@ -1464,7 +1471,14 @@ impl<'p> Docx<'p> {
         for target in targets {
             let text = self.pkg.text(&target)?;
             let doc = parse_xml(&text)?;
-            for mut b in self.blocks(doc.root_element()) {
+            let in_header = kind == "header";
+            self.in_header = in_header;
+            let mut found = self.blocks(doc.root_element());
+            self.in_header = false;
+            if self.marks && in_header {
+                found.extend(watermarks(doc.root_element()));
+            }
+            for mut b in found {
                 let key_text = if b.text.is_empty() {
                     format!("{:?}", b.rows)
                 } else {
@@ -1534,6 +1548,76 @@ impl<'p> Docx<'p> {
             blocks: all,
         }])
     }
+}
+
+/// Whether a DrawingML shape (or its anchor) is a text watermark: Word names it `PowerPlusWaterMarkObject...`
+/// and gives it a WordArt geometry.
+fn is_watermark_shape(n: Node) -> bool {
+    if n.tag_name().name() == "wsp" {
+        let art = iter(n, A, "prstGeom").any(|g| {
+            g.attribute("prst")
+                .is_some_and(|p| p.starts_with("textPlain"))
+        });
+        if art {
+            return true;
+        }
+    }
+    (is(n, WP, "anchor") || is(n, WP, "inline"))
+        && child(n, WP, "docPr")
+            .and_then(|d| d.attribute("name"))
+            .is_some_and(|name| name.to_lowercase().contains("watermark"))
+}
+
+/// The watermarks of a header part, one annotation block each: the words of a text watermark (VML
+/// `v:textpath`, or a DrawingML WordArt shape) and the alt text of a picture watermark.
+fn watermarks(root: Node) -> Vec<Block> {
+    let mut found: Vec<(String, bool)> = Vec::new();
+    for shape in iter(root, V, "shape") {
+        if let Some(t) = child(shape, V, "textpath").and_then(|t| t.attribute("string")) {
+            found.push((t.to_string(), false));
+        } else if child(shape, V, "imagedata").is_some() {
+            let named = shape
+                .attribute("id")
+                .is_some_and(|i| i.to_lowercase().contains("watermark"));
+            let alt = shape.attribute("alt").filter(|a| has_text(a));
+            if let (true, Some(alt)) = (named, alt) {
+                found.push((alt.to_string(), true));
+            }
+        }
+    }
+    for anchor in root
+        .descendants()
+        .filter(|n| is(*n, WP, "anchor") || is(*n, WP, "inline"))
+    {
+        let Some(doc_pr) = child(anchor, WP, "docPr") else {
+            continue;
+        };
+        let named = doc_pr
+            .attribute("name")
+            .is_some_and(|n| n.to_lowercase().contains("watermark"));
+        if anchor.descendants().any(is_watermark_shape) || named {
+            let words: Vec<String> = iter(anchor, W, "p")
+                .map(|p| join_text(p, W, "t"))
+                .filter(|t| has_text(t))
+                .collect();
+            if !words.is_empty() {
+                found.push((words.join(" "), false));
+            } else if let Some(alt) = doc_pr.attribute("descr").filter(|a| has_text(a)) {
+                found.push((alt.to_string(), true));
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|(text, picture)| {
+            let text = strip(&text).to_string();
+            Block::annotation(
+                Kind::Header,
+                format!("[watermark: {text}]"),
+                Extra::Watermark { text, picture },
+            )
+        })
+        .collect()
 }
 
 /// "heading 2" -> 2 (style names are lowercased).

@@ -1,6 +1,6 @@
 //! Markdown and plain-text rendering of blocks.
 
-use crate::model::{Block, Kind};
+use crate::model::{Block, Extra, Kind};
 use crate::normalize::{apply, apply_cow, Normalize};
 use crate::render_marks;
 use crate::util::{has_text, is_digit, is_space, rstrip, strip};
@@ -384,6 +384,15 @@ pub(crate) fn markdown_into(
                         b.image.as_deref().unwrap_or("")
                     ),
                     _ => s,
+                }
+            }
+            // The watermark's words in square brackets, as the block's text says (not escaped as a link).
+            Kind::Header if matches!(b.extra.as_deref(), Some(Extra::Watermark { .. })) => {
+                match b.extra.as_deref() {
+                    Some(Extra::Watermark { text, .. }) => {
+                        format!("[watermark: {}]", esc(&apply(norm, &one_line(text))))
+                    }
+                    _ => String::new(),
                 }
             }
             Kind::Note => inline_md(b, norm)
