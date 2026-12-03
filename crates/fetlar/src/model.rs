@@ -388,12 +388,12 @@ pub struct Media {
     pub poster: Option<String>,
 }
 
-// ---- Diagrams and chart details (wave 0.6.1) ----
+// ---- Diagrams and chart details (0.7.0) ----
 
 /// What the diagram reader does (library option `Options::diagrams`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DiagramMode {
-    /// Leave diagrams as scattered text, exactly as before 0.6.1.
+    /// Leave diagrams as scattered text, exactly as before 0.7.0.
     Off,
     /// Read diagrams: links the file states, links that touch, and links found by position when sure.
     #[default]

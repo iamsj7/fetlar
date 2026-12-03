@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.7.0 (2026-12-04)
+
+Fetlar reads diagrams, formulas and PowerPoint comments, edits a file in place, and uses much less memory. The version is 0.7.0 and not 0.6.1 because the library type `CellMark` changed (see Library).
+
+### Reading
+- Diagrams are read by default. Flowcharts and connector diagrams in PowerPoint, Word and Excel, and SmartArt, come out as numbered steps with links (`2. Check against PO → 3`, decisions marked `◇`, swimlanes in `⟨…⟩`), and org charts as a nested list. A link the file states (a connector glued to two shapes) is exact; a line that only sits next to a shape is read by position and marked `≈`; a line that cannot be tied to two shapes is counted in the JSON (`unresolved`) and never guessed. `--diagrams strict` keeps only links the file states or that touch, `--diagrams all` also keeps links found by position when unsure, and `--no-diagrams` gives the scattered text as before. Charts say what they are in JSON (`chart.chart_type`, stacking, axis titles, invisible helper series), and a Gantt chart is read as tasks with start, end and duration. On 86 hand-labelled pages, 99.6% of the links Fetlar reports are right and 87.9% of the labelled links are found; most of those pages were generated, so real-world slides score lower. This changes the default output of files that hold diagrams; `--no-diagrams` restores the old text.
+- New `--formulas` (MCP `read_office_file`: `formulas: true`). Excel cells show their formula after the value, `3 ⟨=SUM(A1:B1)⟩`, and JSON gets a `formulas` list on each table (shared formulas expanded, array formulas in braces, cells with a formula but no saved value listed too). Old `.xls` formulas are not read. Formula size and count are capped, and a cap that is hit gives a warning.
+- `--marks` for PowerPoint: comments with author, date and replies (old and modern comment parts), the text and fill colours of shapes (theme colours resolved through the slide, layout and master, with tint, shade and the other colour modifiers), highlights, bold and italic, the animation build order (`Animation order: 1. …; 2. … (with previous)`), and video and audio clips.
+- `--marks` for Word: watermarks (`[watermark: DRAFT]`, text or picture), and text boxes that exist only as old VML drawings are read.
+- `--marks` for Excel: a dropdown whose list is on another sheet or in a defined name now shows its options (the first 100, and how many more).
+- Markdown and text output put one caption line before each chart with its type, title and axis titles. This is a deliberate change to the default output for files that hold charts.
+
+### Writing
+- No change to the writers.
+
+### Editing
+- New `fetlar edit FILE ...`: change one thing in a real document and leave the rest as it was. Word (`.docx`, `.docm`): replace text, insert a paragraph or a table row, delete a paragraph, add a comment, accept or reject tracked changes. Excel (`.xlsx`, `.xlsm`): set a cell's value or formula, keeping its style. PowerPoint (`.pptx`, `.pptm`): replace text in slides, tables and speaker notes. Word edits are tracked changes with an author and a date unless `--no-track`. Untouched parts are copied byte for byte, the edits are all-or-nothing (exit code 65 and nothing written when one cannot apply), `--expect N` checks the number of matches, `--dry-run` writes nothing, and a digitally signed file is refused without `--force`. The output is written to a temporary file and renamed. `--edits FILE.json` takes a list of edits. The report lists each edit and what `fetlar diff` finds between old and new.
+- New MCP tool `edit_office_file`, the same edits, writing a new file inside the allowed folders; Word edits are tracked changes by "AI (Fetlar)" unless told otherwise.
+- Macro files: the command line edits `.docm`, `.xlsm` and `.pptm` and warns that the macros are kept unchanged and not checked; the MCP tool refuses them, so an agent does not rewrite a macro file without a person deciding.
+
+### Compare
+- `fetlar diff --report OUT.docx --lang ar` writes the comparison report in Arabic, right to left. English output is unchanged.
+- Whole-column and whole-row references (`A:A`, `1:1`) in shared formulas now shift as Excel shifts them, so a copied formula is no longer reported as changed.
+- Comparing workbooks goes sheet by sheet and skips sheets that are identical.
+
+### Search and index
+- A search hit in an old `.xls` file names the exact cell (`Budget!C14`), as `.xlsx` does.
+- The index reads a workbook sheet by sheet instead of holding the whole workbook and its text. Files are admitted by an estimate of their peak memory, 512 MB together by default; big files wait for room, and a file bigger than the budget runs alone. `fetlar index add|update|rebuild|watch --memory-mb MB` or `FETLAR_INDEX_MEMORY_MB` changes the budget (also used by `index exclude` and the MCP tool `index_add_folder`). Search results are unchanged.
+
+### MCP
+- Continuation pages of a long result are served from a private cache, so the second and later parts do not read the file again. The cache lives in a private temporary folder of the user (permissions 0700 and 0600), is keyed by the file's path, size, times and the options, is checked against the file on every call, holds at most 512 MB, and is removed when the server ends. Unix only; on Windows the behaviour is as before.
+- `read_office_file` takes `formulas` and `diagrams` (`on`, `strict`, `all`, `off`); `edit_office_file` is new (see Editing).
+
+### Speed and memory
+All figures were measured on an Apple Silicon Mac with release builds, best of several runs, and the output was byte-identical before and after unless a section above says otherwise.
+- Indexing 112 files: peak memory 923–993 MB → 611–642 MB and 2.20 s → 1.80 s, from reading workbooks sheet by sheet and admitting files by the memory budget (measured on top of the allocator change below).
+- Allocator: mimalloc 3 instead of 2. Indexing the same 112 files peaked at about 1.44 GB before and 0.98 GB after, and the largest single read at 282 MB → 249 MB, at the same speed.
+- Reading a large workbook with `--marks` (1.43 million cell marks): 1585 MB → 513 MB in Markdown, and 1.81 s → 1.32 s. The cell mark went from 184 to 32 bytes.
+- Comparing two large workbooks (the largest pair in the test set): 1.49 s → 0.13 s and 533 MB → 95 MB.
+- Editing a large workbook (`--set`): 0.93 s → 0.54 s and 379 MB → 248 MB.
+- A Word file with a 23.8 MB body: 177 MB → 64 MB, and slightly faster, by reading the body in pieces.
+- Large Excel reads: one workbook 360 MB → 260 MB and 0.84 s → 0.70 s, by streaming each sheet's XML from the zip and freeing it once its cells are read.
+- MCP: asking for the next part of a long read, 1.36 s → 0.003 s (median). The first call of a cut result is 1 to 4% slower, because it writes the cache (20 to 30 ms).
+- JSON, Markdown and text are written to the output as they are produced, which lowers the peak by 160 to 200 MB on the largest workbooks in JSON.
+
+### Library (breaking)
+- `CellMark` stores its colours as `Rgb` (fill and font colour) and keeps its rare fields in `CellMore`, behind accessor methods, instead of public fields. New exports: `Rgb`, `RgbHex`, `CellMore`. This is why the version is 0.7.0. `Options` gained `formulas` and `diagrams`, `RenderOptions` gained `formulas`, and `Block` gained `formulas`, `diagram` and `chart`.
+
+### Fixed
+- Word: a text edit inside a text box also reaches its fallback copy, and accept and reject handle section, table, row, cell and numbering changes and moved ranges.
+- Excel dropdowns, formulas and Word watermarks are bounded by limits, so a crafted file cannot make a read slow or large.
+
 ## 0.6.0 (2026-12-03)
 
 Fetlar is open source again.
