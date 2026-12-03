@@ -8,6 +8,7 @@ mod hint;
 mod index;
 mod index_ext;
 mod mcp;
+mod mcp_cache;
 mod mcp_diff;
 mod mcp_edit;
 mod mcp_fill;

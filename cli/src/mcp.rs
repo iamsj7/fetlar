@@ -101,6 +101,7 @@ Add it to a client, e.g. Claude Code: claude mcp add --scope user fetlar -- fetl
 pub fn serve() -> ExitCode {
     // Remember which program file this server is, before anything can replace it.
     let _ = server_exe();
+    crate::mcp_cache::session_init();
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
     for line in stdin.lock().lines() {
@@ -119,6 +120,7 @@ pub fn serve() -> ExitCode {
         }
     }
     release_program();
+    crate::mcp_cache::session_cleanup();
     ExitCode::SUCCESS
 }
 
@@ -306,6 +308,7 @@ fn remove_kept_on_signal(file: &std::path::Path, dir: &std::path::Path) {
                 libc::rmdir(d.as_ptr());
             }
         }
+        crate::mcp_cache::signal_cleanup();
         // SAFETY: restoring the default action and re-raising ends the process as the signal intended.
         unsafe {
             libc::signal(sig, libc::SIG_DFL);
@@ -467,6 +470,10 @@ fn run_isolated(params: &Value, exe: PathBuf, what: &str, limit: Duration) -> Va
     let start = |exe: &PathBuf| {
         let mut cmd = Command::new(exe);
         cmd.arg(CHILD_ARG);
+        match crate::mcp_cache::session_dir() {
+            Some(d) => cmd.env(crate::mcp_cache::DIR_ENV, d),
+            None => cmd.env_remove(crate::mcp_cache::DIR_ENV),
+        };
         run_child_pid(cmd, input.clone(), limit + KILL_GRACE)
     };
     let (mut outcome, mut pid) = start(&exe);
@@ -758,6 +765,15 @@ fn path_arg(args: &Value) -> Result<PathBuf, String> {
 }
 
 fn open(args: &Value, budget: &Budget) -> Result<(PathBuf, Document), String> {
+    open_pages(args, budget, None)
+}
+
+/// Like [`open`]; a PowerPoint file is read only for the slides in `slides` (see `fetlar::read_bytes_pages`).
+fn open_pages(
+    args: &Value,
+    budget: &Budget,
+    slides: Option<&[(usize, usize)]>,
+) -> Result<(PathBuf, Document), String> {
     let path = path_arg(args)?;
     let data = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let flag =
@@ -777,9 +793,11 @@ fn open(args: &Value, budget: &Budget) -> Result<(PathBuf, Document), String> {
         deadline: Some(budget.deadline),
         ..crate::base_options()
     };
-    let read = match fetlar::InputFormat::from_path(&path) {
-        Some(f) => fetlar::read_bytes_as(data, f, &opts),
-        None => fetlar::read_bytes(data, &opts),
+    let format = fetlar::InputFormat::from_path(&path);
+    let read = match (slides, format) {
+        (Some(r), f) => fetlar::read_bytes_pages(data, f, &opts, r),
+        (None, Some(f)) => fetlar::read_bytes_as(data, f, &opts),
+        (None, None) => fetlar::read_bytes(data, &opts),
     };
     let doc = read.map_err(|e| match e {
         fetlar::Error::Timeout(_) => format!(
@@ -922,13 +940,63 @@ fn page_filter(spec: &str) -> Result<Vec<(usize, usize)>, String> {
     Ok(v)
 }
 
+/// The options of a `read_office_file` call that change its output, as the cache key sees them.
+fn read_options_key(args: &Value) -> String {
+    let mut s = format!("{:?}", crate::base_options());
+    for name in [
+        "pages",
+        "normalize",
+        "formulas",
+        "format",
+        "notes",
+        "slide_numbers",
+        "hidden",
+        "marks",
+        "diagrams",
+    ] {
+        s.push_str(&format!(
+            "\n{name}={}",
+            args.get(name).unwrap_or(&Value::Null)
+        ));
+    }
+    s
+}
+
 pub(crate) fn read(args: &Value, budget: &Budget) -> Result<String, String> {
-    let (_, mut doc) = open(args, budget)?;
+    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let max = (args
+        .get("max_chars")
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_MAX_CHARS as u64) as usize)
+        .clamp(1000, MAX_CHARS_CEILING);
+    // The rendered text of an earlier call of this session, when the file and the options are the same.
+    let options = read_options_key(args);
+    let key = path_arg(args)
+        .ok()
+        .and_then(|p| crate::mcp_cache::key(&p, &options));
+    if let Some(mut entry) = key.as_ref().and_then(crate::mcp_cache::open) {
+        let total = entry.total();
+        if let Some(out) = window_with(total, offset, max, |a, b| entry.chars(a, b)) {
+            return Ok(out);
+        }
+    }
+    let ranges = args
+        .get("pages")
+        .and_then(Value::as_str)
+        .and_then(|spec| page_filter(spec).ok());
+    let mut doc = match ranges.as_deref() {
+        Some(r) => match open_pages(args, budget, Some(r)) {
+            // Nothing matched: read it whole, for the error that lists the pages there are.
+            Ok((_, d)) if d.pages.iter().any(|p| selected(r, p.number)) => d,
+            Ok(_) => open(args, budget)?.1,
+            Err(e) => return Err(e),
+        },
+        None => open(args, budget)?.1,
+    };
     if let Some(spec) = args.get("pages").and_then(Value::as_str) {
         let ranges = page_filter(spec)?;
         let numbers: Vec<usize> = doc.pages.iter().map(|p| p.number).collect();
-        doc.pages
-            .retain(|p| ranges.iter().any(|&(a, b)| (a..=b).contains(&p.number)));
+        doc.pages.retain(|p| selected(&ranges, p.number));
         if doc.pages.is_empty() {
             return Err(format!(
                 "no pages match \"{spec}\". Pages are numbered by slide or sheet position, and slides or sheets \
@@ -966,26 +1034,61 @@ pub(crate) fn read(args: &Value, budget: &Budget) -> Result<String, String> {
         "json" => doc.to_json(false),
         other => return Err(format!("unknown format: {other}")),
     };
-    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let max = (args
-        .get("max_chars")
-        .and_then(Value::as_u64)
-        .unwrap_or(DEFAULT_MAX_CHARS as u64) as usize)
-        .clamp(1000, MAX_CHARS_CEILING);
-    Ok(window(&text, offset, max))
+    drop(doc);
+    let total = text.chars().count();
+    if total > max {
+        // Keep it for the next page, unless the file changed while it was read.
+        if let Some(k) = &key {
+            let again = path_arg(args)
+                .ok()
+                .and_then(|p| crate::mcp_cache::key(&p, &options));
+            if again.is_some_and(|a| a.same(k)) {
+                crate::mcp_cache::store(k, &text, total);
+            }
+        }
+    }
+    Ok(window_total(&text, total, offset, max))
+}
+
+fn selected(ranges: &[(usize, usize)], number: usize) -> bool {
+    ranges.iter().any(|&(a, b)| (a..=b).contains(&number))
 }
 
 /// Characters [offset, offset + max) of `text`, with a note telling the agent how to continue.
+#[cfg(test)]
 fn window(text: &str, offset: usize, max: usize) -> String {
-    let total = text.chars().count();
+    window_total(text, text.chars().count(), offset, max)
+}
+
+fn window_total(text: &str, total: usize, offset: usize, max: usize) -> String {
+    window_with(total, offset, max, |a, b| {
+        Some(if a == 0 && b == total {
+            text.to_string()
+        } else {
+            text.chars().skip(a).take(b - a).collect()
+        })
+    })
+    .unwrap_or_default()
+}
+
+/// The reply for characters [offset, offset + max) of a text of `total` characters; `get(a, b)` gives
+/// characters `[a, b)`. `None` when `get` cannot.
+fn window_with(
+    total: usize,
+    offset: usize,
+    max: usize,
+    get: impl FnOnce(usize, usize) -> Option<String>,
+) -> Option<String> {
     if offset == 0 && total <= max {
-        return text.to_string();
+        return get(0, total);
     }
     if offset >= total {
-        return format!("[Nothing left: the output has {total} characters.]");
+        return Some(format!(
+            "[Nothing left: the output has {total} characters.]"
+        ));
     }
     let end = (offset + max).min(total);
-    let part: String = text.chars().skip(offset).take(end - offset).collect();
+    let part = get(offset, end)?;
     let mut s = String::new();
     if offset > 0 {
         s.push_str(&format!(
@@ -998,7 +1101,7 @@ fn window(text: &str, offset: usize, max: usize) -> String {
             "\n\n[Cut at character {end} of {total}. Call read_office_file again with offset={end} to continue, or use `pages` to read only some sheets or slides.]"
         ));
     }
-    s
+    Some(s)
 }
 
 /// "1, 4-8, 10" for a sorted list of page numbers.

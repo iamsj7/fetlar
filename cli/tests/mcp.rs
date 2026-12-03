@@ -318,3 +318,96 @@ fn describe_counts_diagrams() {
     );
     assert!(text.contains("diagrams"));
 }
+
+/// A CSV of many rows, so one read is cut into several pages.
+#[cfg(unix)]
+fn big_csv(dir: &std::path::Path, tag: &str) -> String {
+    let mut s = String::from("id,name,amount\n");
+    for i in 0..4000 {
+        s.push_str(&format!("{i},{tag} item {i} ünï,{}\n", i * 7));
+    }
+    let p = dir.join("big.csv");
+    std::fs::write(&p, s).unwrap();
+    p.to_str().unwrap().to_string()
+}
+
+/// Following `offset` through a file gives the same pages whether they come from the session's cache or from
+/// a fresh read, a changed file is never served from the cache, and the cache is gone when the server ends.
+#[cfg(unix)]
+#[test]
+fn offset_pages_come_from_the_cache_and_match_a_fresh_read() {
+    let dir = common::TempDir::resolved(
+        std::env::temp_dir().join(format!("fetlar-mcp-cache-test-{}", std::process::id())),
+    );
+    let tmp = dir.as_path().join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let tmp_s = tmp.to_str().unwrap().to_string();
+    let path = big_csv(dir.as_path(), "first");
+    let page = |s: &mut Server, id: i64, offset: u64, extra: Value| {
+        let mut a = json!({"path": path, "max_chars": 5000, "offset": offset});
+        for (k, v) in extra.as_object().unwrap() {
+            a[k] = v.clone();
+        }
+        let (err, text) = s.tool(id, "read_office_file", a);
+        assert!(!err, "{text}");
+        text
+    };
+    // A server that has the cache, and one that never keeps the output (its own folder is not writable).
+    let mut warm = Server::start(&[("TMPDIR", &tmp_s)]);
+    let mut pages = Vec::new();
+    let mut off = 0u64;
+    for i in 0..8 {
+        pages.push(page(&mut warm, 10 + i, off, json!({})));
+        off += 5000;
+    }
+    let cache_files = |t: &std::path::Path| -> Vec<std::path::PathBuf> {
+        let mut v = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(t) {
+            for u in rd.flatten().filter(|u| {
+                u.file_name()
+                    .to_string_lossy()
+                    .starts_with("fetlar-mcp-cache-")
+            }) {
+                for s in std::fs::read_dir(u.path()).unwrap().flatten() {
+                    for f in std::fs::read_dir(s.path()).unwrap().flatten() {
+                        v.push(f.path());
+                    }
+                }
+            }
+        }
+        v
+    };
+    let files = cache_files(&tmp);
+    assert_eq!(files.len(), 1, "one entry for one file: {files:?}");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let m = std::fs::metadata(&files[0]).unwrap().permissions().mode() & 0o777;
+        assert_eq!(m, 0o600);
+    }
+    // The same pages from servers with a cold cache, in another order.
+    for (i, off) in [(7usize, 35000u64), (0, 0), (3, 15000)] {
+        let mut cold = Server::start(&[("TMPDIR", &tmp_s)]);
+        let fresh = page(&mut cold, 1, off, json!({}));
+        assert_eq!(fresh, pages[i], "page at {off}");
+        drop(cold.stdin.take());
+        let _ = cold.child.wait();
+    }
+    // Different options are different entries.
+    let text_page = page(&mut warm, 40, 5000, json!({"format": "text"}));
+    assert!(text_page.starts_with("[Continuing from character 5000"));
+    assert_ne!(text_page, pages[1]);
+    // A changed file (same size is not enough) is read again.
+    let path2 = big_csv(dir.as_path(), "other");
+    assert_eq!(path, path2);
+    let changed = page(&mut warm, 41, 5000, json!({}));
+    assert!(changed.contains("other item"), "{changed}");
+    assert!(!changed.contains("first item"));
+    // The cache is removed when the server ends.
+    drop(warm.stdin.take());
+    assert!(warm.child.wait().unwrap().success());
+    assert!(
+        cache_files(&tmp).is_empty(),
+        "left after exit: {:?}",
+        cache_files(&tmp)
+    );
+}

@@ -32,7 +32,7 @@ mod grid;
 mod marks;
 #[cfg(test)]
 pub(crate) use grid::Formula;
-use grid::{to_a1, to_relative, MAX_FORMULA_CHARS};
+use grid::{to_a1, to_relative, TeeCell, TeeOut, MAX_FORMULA_CHARS};
 pub(crate) use grid::{CellOut, GridCell, SheetGrid, SheetState};
 
 pub struct Xlsx<'p> {
@@ -70,7 +70,16 @@ pub struct Xlsx<'p> {
     defined: HashMap<String, String>,
     /// Read connector diagrams in sheet drawings (`Options::diagrams`).
     diagrams: crate::DiagramMode,
+    /// The cells of every sheet read, for callers that need their addresses too (`with_cell_tee`).
+    tee: Option<Mutex<TeeOut>>,
 }
+
+/// The pages of a workbook, its warnings and, when they could be kept, its cells.
+type PagesAndCells = (
+    Vec<Page>,
+    Vec<String>,
+    Option<Vec<crate::cells::SheetCells>>,
+);
 
 /// The displayed values of a sheet's non-empty cells by (row, column), 0-based.
 type ListCells = BTreeMap<(i64, i64), String>;
@@ -169,6 +178,7 @@ impl Budget<'_> {
 /// What `close` needs besides the cell: hidden columns, the cell sink (workbook comparison) and the cut flag.
 type CloseExtras<'a, 'b> = (
     &'a FxHashSet<i64>,
+    Option<&'a mut Vec<TeeCell>>,
     &'a mut Option<&'b mut dyn FnMut(CellOut)>,
     &'a mut bool,
     &'a mut Option<MarkSink>,
@@ -455,7 +465,18 @@ impl<'p> Xlsx<'p> {
             sheet_parts: Vec::new(),
             defined: HashMap::new(),
             diagrams: crate::DiagramMode::Off,
+            tee: None,
         })
+    }
+
+    /// Keep each cell's address and value while the sheets are read for their text, so that
+    /// [`Xlsx::pages_with_cells`] gives what `read_cells` would, without reading the workbook again. Only for
+    /// sheets read one after another: with `parallel` set it does nothing.
+    pub fn with_cell_tee(mut self) -> Xlsx<'p> {
+        if !self.parallel {
+            self.tee = Some(Mutex::new(TeeOut::default()));
+        }
+        self
     }
 
     /// Read connector diagrams in sheet drawings too (`Options::diagrams`).
@@ -609,6 +630,8 @@ impl<'p> Xlsx<'p> {
         let mut merges: Vec<(i64, i64, i64, i64)> = Vec::new();
         let mut cut = false;
         let mut raw_formulas: Vec<RawFormula> = Vec::new();
+        let mut tee_cells: Option<Vec<TeeCell>> =
+            (sink.is_none() && self.tee.is_some()).then(Vec::new);
         let s_ns = S;
         let mut msink: Option<MarkSink> = (self.marks && sink.is_none()).then(|| MarkSink {
             cells: FxHashMap::default(),
@@ -683,7 +706,7 @@ impl<'p> Xlsx<'p> {
                                 }
                                 El::Cell
                             }
-                            "f" if (sink.is_some() || self.formulas)
+                            "f" if (sink.is_some() || self.formulas || tee_cells.is_some())
                                 && parent == Some(El::Cell)
                                 && !cell.f_done =>
                             {
@@ -815,6 +838,7 @@ impl<'p> Xlsx<'p> {
                             budget,
                             (
                                 &hidden_cols,
+                                tee_cells.as_mut(),
                                 &mut sink,
                                 &mut cut,
                                 &mut msink,
@@ -835,6 +859,7 @@ impl<'p> Xlsx<'p> {
                             budget,
                             (
                                 &hidden_cols,
+                                tee_cells.as_mut(),
                                 &mut sink,
                                 &mut cut,
                                 &mut msink,
@@ -1007,6 +1032,18 @@ impl<'p> Xlsx<'p> {
             for (pos, text) in self.expand_formulas(&raw_formulas, &|r, c| at(r, c).is_some())? {
                 if let Some(pos) = at(pos.0, pos.1) {
                     extra.cells.entry(pos).or_default().formula = Some(text);
+                }
+            }
+        }
+        if let (Some(cells), Some(tee)) = (tee_cells, &self.tee) {
+            if let Ok(mut t) = tee.lock() {
+                // Past the cell limit the addresses are read the long way anyway: keep nothing.
+                let seen: u64 = t.sheets.iter().map(|(_, c)| c.len() as u64).sum();
+                if t.unsure || seen + cells.len() as u64 > self.pkg.limits.max_cells {
+                    t.unsure = true;
+                    t.sheets.clear();
+                } else {
+                    t.sheets.push((sheet_name.to_string(), cells));
                 }
             }
         }
@@ -1274,7 +1311,7 @@ impl<'p> Xlsx<'p> {
         cell: &mut Cell,
         grid: &mut FxHashMap<i64, Vec<(i64, String)>>,
         budget: &mut Budget,
-        (hidden_cols, sink, cut, msink, formulas): CloseExtras<'_, '_>,
+        (hidden_cols, tee, sink, cut, msink, formulas): CloseExtras<'_, '_>,
     ) {
         match kind {
             El::F => cell.f_done = true,
@@ -1290,6 +1327,18 @@ impl<'p> Xlsx<'p> {
                     return;
                 }
                 let val = self.value(cell);
+                if let Some(tee) = tee {
+                    if (cell.has_f || !val.is_empty()) && !hidden_cols.contains(&cc) {
+                        tee.push(TeeCell {
+                            row: *r,
+                            col: cc,
+                            value: val.clone(),
+                            formula: cell
+                                .has_f
+                                .then(|| (strip(&cell.f).to_string(), cell.f_si.is_some())),
+                        });
+                    }
+                }
                 if let Some(sink) = sink {
                     let formula = cell
                         .has_f
@@ -1345,6 +1394,22 @@ impl<'p> Xlsx<'p> {
 
     /// Pages, and warnings (cells cut off at the limit). `wb` is the parsed main part.
     pub fn pages(mut self, wb: &roxmltree::Document) -> Result<(Vec<Page>, Vec<String>)> {
+        self.pages_mut(wb)
+    }
+
+    /// Like [`Xlsx::pages`], and the cells of the sheets as `read_cells` gives them when the read could
+    /// keep them (see [`Xlsx::with_cell_tee`]; `None` when it could not, or asked not to).
+    pub fn pages_with_cells(mut self, wb: &roxmltree::Document) -> Result<PagesAndCells> {
+        let (pages, warnings) = self.pages_mut(wb)?;
+        let cells = self
+            .tee
+            .take()
+            .and_then(|t| t.into_inner().ok())
+            .and_then(|t| t.finish(&self.pkg.limits));
+        Ok((pages, warnings, cells))
+    }
+
+    fn pages_mut(&mut self, wb: &roxmltree::Document) -> Result<(Vec<Page>, Vec<String>)> {
         self.load()?;
         let root = wb.root_element();
         self.date1904 = child(root, S, "workbookPr")
@@ -1369,10 +1434,19 @@ impl<'p> Xlsx<'p> {
                         .unwrap_or("visible")
                         != "visible"
                 {
+                    if let Some(Ok(mut t)) = self.tee.as_ref().map(|t| t.lock()) {
+                        t.unsure = true;
+                    }
                     continue;
                 }
                 if let Some(rel) = attr(sh, R, "id").and_then(|rid| self.rels.get(rid)) {
                     if !rel.external {
+                        if let Some(Ok(mut t)) = self.tee.as_ref().map(|t| t.lock()) {
+                            let hidden =
+                                matches!(sh.attribute("state"), Some("hidden" | "veryHidden"));
+                            t.states
+                                .push((sh.attribute("name").unwrap_or("").to_string(), hidden));
+                        }
                         entries.push((
                             sh.attribute("name").unwrap_or("").to_string(),
                             rel.target.clone(),

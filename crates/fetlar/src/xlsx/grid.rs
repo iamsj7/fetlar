@@ -83,6 +83,87 @@ pub struct SheetGrid {
     pub cells: BTreeMap<(u32, u32), GridCell>,
 }
 
+/// A cell seen while a workbook is read for its text, with what `grids` would have made of it
+/// (`Xlsx::with_cell_tee`).
+pub(super) struct TeeCell {
+    pub row: i64,
+    pub col: i64,
+    pub value: String,
+    /// Formula text without `=`, and whether it is a shared formula; `None`: the cell has no formula element.
+    pub formula: Option<(String, bool)>,
+}
+
+/// The cells of the sheets read so far, in order, and what is needed to tell whether they are what `grids`
+/// would have given.
+#[derive(Default)]
+pub(super) struct TeeOut {
+    pub sheets: Vec<(String, Vec<TeeCell>)>,
+    /// Name and "not shown" for each sheet that was read.
+    pub states: Vec<(String, bool)>,
+    /// A sheet was left out (hidden): `grids` counts its cells against the cell limit, so this read cannot
+    /// say whether `grids` would have succeeded.
+    pub unsure: bool,
+}
+
+impl TeeOut {
+    /// The cells as `read_cells` gives them, or `None` when that cannot be known from this read (the caller
+    /// then reads the cells the long way): a hidden sheet was left out, the cell limit or a formula limit
+    /// would have stopped `grids`.
+    pub(super) fn finish(self, limits: &crate::Limits) -> Option<Vec<crate::cells::SheetCells>> {
+        if self.unsure {
+            return None;
+        }
+        let total: u64 = self.sheets.iter().map(|(_, c)| c.len() as u64).sum();
+        if total > limits.max_cells {
+            return None;
+        }
+        let mut formula_bytes = limits.max_uncompressed_mb.saturating_mul(1024 * 1024);
+        let mut done: HashMap<String, Vec<crate::cells::CellValue>> = HashMap::new();
+        for (name, cells) in self.sheets {
+            let mut by_pos: BTreeMap<(u32, u32), String> = BTreeMap::new();
+            for c in cells {
+                let (Ok(r), Ok(col)) = (u32::try_from(c.row + 1), u32::try_from(c.col + 1)) else {
+                    continue;
+                };
+                let has_formula = match &c.formula {
+                    Some((text, _)) if !text.is_empty() => {
+                        if text.len() > 4 * MAX_FORMULA_CHARS
+                            || text.chars().count() > MAX_FORMULA_CHARS
+                        {
+                            return None;
+                        }
+                        let rel = to_relative(text, r, col);
+                        formula_bytes = formula_bytes.checked_sub(rel.len() as u64)?;
+                        true
+                    }
+                    Some((_, true)) => true,
+                    _ => false,
+                };
+                if has_formula || has_text(&c.value) {
+                    by_pos.insert((r, col), c.value);
+                }
+            }
+            done.insert(
+                name,
+                by_pos
+                    .into_iter()
+                    .map(|((row, col), value)| crate::cells::CellValue { row, col, value })
+                    .collect(),
+            );
+        }
+        Some(
+            self.states
+                .into_iter()
+                .map(|(name, hidden)| crate::cells::SheetCells {
+                    cells: done.remove(&name).unwrap_or_default(),
+                    name,
+                    hidden,
+                })
+                .collect(),
+        )
+    }
+}
+
 impl Xlsx<'_> {
     /// Every sheet as a grid, in workbook order. `wb` is the parsed workbook part.
     pub(crate) fn grids(mut self, wb: &roxmltree::Document) -> Result<Vec<SheetGrid>> {

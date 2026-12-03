@@ -101,6 +101,18 @@ pub struct Package {
     expired: AtomicBool,
 }
 
+/// The total expanded size of the parts of a zip file (an Office file), from its central directory only: the
+/// file is not read through. `None` when it is not a zip file or cannot be read.
+pub fn unpacked_size(path: &std::path::Path) -> Option<u64> {
+    let f = std::fs::File::open(path).ok()?;
+    let mut z = ZipArchive::new(std::io::BufReader::new(f)).ok()?;
+    let mut total = 0u64;
+    for i in 0..z.len() {
+        total = total.saturating_add(z.by_index_raw(i).ok()?.size());
+    }
+    Some(total)
+}
+
 /// How often the hot loops read the clock (every this many calls to [`Package::over_time`]).
 const TICKS_PER_CLOCK_READ: u32 = 256;
 
