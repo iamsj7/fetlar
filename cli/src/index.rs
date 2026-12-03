@@ -169,6 +169,10 @@ struct ReadArgs {
     /// Skip files larger than this many megabytes
     #[arg(long, value_name = "MB", default_value_t = 200, value_parser = clap::value_parser!(u64).range(1..))]
     max_mb: u64,
+    /// Memory for reading files at once, in megabytes, by an estimate of each file's peak (default 512, or
+    /// FETLAR_INDEX_MEMORY_MB); big files wait for room, a file bigger than this runs alone
+    #[arg(long, value_name = "MB", value_parser = clap::value_parser!(u64).range(1..))]
+    memory_mb: Option<u64>,
 }
 
 impl ReadArgs {
@@ -179,9 +183,26 @@ impl ReadArgs {
             hidden: self.hidden,
             threads: threads(),
             stack_bytes: crate::STACK_SIZE,
+            max_inflight_bytes: self
+                .memory_mb
+                .map_or_else(memory, |mb| mb.saturating_mul(1 << 20)),
             ..UpdateOptions::default()
         }
     }
+}
+
+/// Environment variable: the memory for reading files at once while indexing, in megabytes.
+pub(crate) const MEMORY_ENV: &str = "FETLAR_INDEX_MEMORY_MB";
+
+/// `FETLAR_INDEX_MEMORY_MB` in bytes, or the default (512 MB). Ignored unless it is a whole number of at least 1.
+pub(crate) fn memory() -> u64 {
+    std::env::var(MEMORY_ENV)
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|n| *n >= 1)
+        .map_or(fetlar_index::DEFAULT_INFLIGHT_BYTES, |mb| {
+            mb.saturating_mul(1 << 20)
+        })
 }
 
 /// Reader threads: `FETLAR_THREADS`, or every core (0).
@@ -480,6 +501,7 @@ fn exclude(
             &UpdateOptions {
                 threads: threads(),
                 stack_bytes: crate::STACK_SIZE,
+                max_inflight_bytes: memory(),
                 ..UpdateOptions::default()
             },
             None,

@@ -44,7 +44,7 @@ pub use search::{
 pub use section::{section_of, Section};
 pub use settings::{FolderSetting, Settings, DEFAULT_EXCLUDES, SETTINGS_FILE};
 pub use store::{
-    check_globs, made_by_newer, needs_rebuild, parse_types, FolderStatus, IndexStore, OpenMode,
-    SkippedFile, Status, UpdateOptions, UpdateReport,
+    check_globs, estimated_peak, made_by_newer, needs_rebuild, parse_types, FolderStatus,
+    IndexStore, OpenMode, SkippedFile, Status, UpdateOptions, UpdateReport, DEFAULT_INFLIGHT_BYTES,
 };
 pub use watch::{WatchEvent, WatchOptions, Watcher};

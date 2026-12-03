@@ -243,6 +243,7 @@ fn add_folder(args: &Value) -> Result<String, String> {
                 // that cannot be read in the time is left out until a longer limit allows it.
                 stop_at: Some(stop_at),
                 timeout: work,
+                max_inflight_bytes: crate::index::memory(),
                 ..UpdateOptions::default()
             };
             let _ = tx.send(store.update(&opts, Some(&only), None));

@@ -215,7 +215,8 @@ own spelling is what you see in results.
 | `fetlar index remove FOLDER`, `forget [FOLDER]`, `rebuild` | Stop indexing a folder; delete its entries (or everything) but keep the folder list; start again from nothing |
 
 `update`, `add` and `rebuild` take `--hidden` (also index what the author hid), `--timeout SECS` (per file, default
-120) and `--max-mb MB` (default 200). Files are read on all cores (`FETLAR_THREADS=N` caps them); a damaged,
+120) and `--max-mb MB` (default 200). Files are read on all cores (`FETLAR_THREADS=N` caps them), the biggest first as long as their estimated memory fits
+in 512 MB together (`--memory-mb MB` or `FETLAR_INDEX_MEMORY_MB` changes it; a file bigger than that runs alone); a damaged,
 protected or oversized file goes to the skipped list and never stops the run. A folder that cannot be found (a
 disconnected drive) keeps its files in the index. Every `--json` output is stable for scripts. 
 `--hidden`, `--timeout` and `--max-mb` apply to the run, and each file remembers what it was read with: files that
