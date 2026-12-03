@@ -5,7 +5,7 @@
 
 use crate::chart::{chart, parse_float};
 use crate::error::{invalid, timeout, too_large, Result};
-use crate::model::{table_full, Block, CellMark, Comment, Extra, Kind, Page, Span};
+use crate::model::{table_full, Block, CellMark, CellMore, Comment, Extra, Kind, Page, Rgb, Span};
 use crate::numfmt::{builtin, general, Format};
 use crate::pkg::{group, parse_xml, Package, Rels, A, C, R, S, XDR};
 use crate::util::{has_text, int_or, rtl_text, strip};
@@ -199,10 +199,35 @@ struct RawFormula {
     dynamic: bool,
 }
 
+/// A cell mark while the sheet is read, without its position (the key of the map it is in): 16 bytes, so that a
+/// sheet with a fill on every cell stays small.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Mk {
+    fill: Option<Rgb>,
+    color: Option<Rgb>,
+    more: Option<Box<CellMore>>,
+}
+
+impl Mk {
+    fn more_mut(&mut self) -> &mut CellMore {
+        self.more.get_or_insert_with(Box::default)
+    }
+
+    fn at(self, row: usize, col: usize) -> CellMark {
+        CellMark {
+            row,
+            col,
+            fill: self.fill,
+            color: self.color,
+            more: self.more,
+        }
+    }
+}
+
 /// What a sheet read with `Options::marks` collects besides its rows.
 struct MarkSink {
     /// Cell marks by sheet row and column (0-based).
-    cells: FxHashMap<(i64, i64), CellMark>,
+    cells: FxHashMap<(i64, i64), Mk>,
     /// Cached values, for conditional formatting and lists (only when the sheet has either).
     raw: FxHashMap<(i64, i64), marks::Raw>,
     want_raw: bool,
@@ -222,10 +247,10 @@ impl MarkSink {
         {
             self.cells.insert(
                 (r, c),
-                CellMark {
-                    fill: look.fill.clone(),
-                    color: look.color.clone(),
-                    ..CellMark::default()
+                Mk {
+                    fill: look.fill,
+                    color: look.color,
+                    more: None,
                 },
             );
         }
@@ -252,7 +277,7 @@ impl MarkSink {
 /// (comments, data validation, formatting rules that could not be applied).
 #[derive(Default)]
 pub(crate) struct SheetExtra {
-    cells: FxHashMap<(usize, usize), CellMark>,
+    cells: FxHashMap<(usize, usize), Mk>,
     blocks: Vec<Block>,
 }
 
@@ -1036,7 +1061,7 @@ impl<'p> Xlsx<'p> {
             };
             for (pos, text) in self.expand_formulas(&raw_formulas, &|r, c| at(r, c).is_some())? {
                 if let Some(pos) = at(pos.0, pos.1) {
-                    extra.cells.entry(pos).or_default().formula = Some(text);
+                    extra.cells.entry(pos).or_default().more_mut().formula = Some(text);
                 }
             }
         }
@@ -1201,7 +1226,7 @@ impl<'p> Xlsx<'p> {
                     .and_then(|r| crate::util::safe_url(&r.target))
             };
             for (cell, url) in marks::link_cells(&ms.links, external) {
-                ms.cells.entry(cell).or_default().link = Some(url);
+                ms.cells.entry(cell).or_default().more_mut().link = Some(url);
             }
         }
         if !ms.cfs.is_empty() {
@@ -1220,7 +1245,7 @@ impl<'p> Xlsx<'p> {
                 if look.color.is_some() {
                     m.color = look.color;
                 }
-                m.rule = Some(rule);
+                m.more_mut().rule = Some(rule);
             }
             for (range, rule) in done.listed {
                 blocks.push(Block::annotation(
@@ -1269,6 +1294,7 @@ impl<'p> Xlsx<'p> {
                 ms.cells
                     .entry((r, c))
                     .or_default()
+                    .more_mut()
                     .comments
                     .push(label.clone());
             }
@@ -1296,7 +1322,7 @@ impl<'p> Xlsx<'p> {
             b.label = Some(label);
             blocks.push(b);
         }
-        let mut cells = FxHashMap::default();
+        let mut cells = FxHashMap::with_capacity_and_hasher(ms.cells.len(), Default::default());
         for ((r, c), m) in ms.cells {
             let (Ok(ri), Ok(ci)) = (rows_idx.binary_search(&r), used.binary_search(&c)) else {
                 continue;
@@ -1642,7 +1668,7 @@ impl<'p> Xlsx<'p> {
         }
         let mut blocks =
             vec![Block::text(Kind::Heading, name, Some(rtl_text(name) || rtl)).with_level(2)];
-        blocks.extend(rows_blocks_marked(rows, &spans, rtl, &extra.cells));
+        blocks.extend(rows_blocks_marked(rows, &spans, rtl, extra.cells));
         let mut warning = None;
         if cut && !cut_before {
             let msg = format!(
@@ -1748,7 +1774,9 @@ fn renumber_comments(blocks: &mut [Block], next: &mut usize) {
     let new = |l: &String| map.get(l).cloned().unwrap_or_else(|| l.clone());
     for b in blocks.iter_mut() {
         for c in &mut b.cell_marks {
-            c.comments = c.comments.iter().map(&new).collect();
+            if let Some(m) = c.more.as_mut() {
+                m.comments = m.comments.iter().map(&new).collect();
+            }
         }
         if let Some(l) = &mut b.label {
             if b.extra.is_some() {
@@ -1766,7 +1794,7 @@ fn renumber_comments(blocks: &mut [Block], next: &mut usize) {
 /// header row that a blank row separates from its data is put back. `spans` are the merged cells, in positions
 /// of `rows`. The .xlsx and .xls readers share this.
 pub(crate) fn rows_blocks(rows: Vec<Option<Vec<String>>>, spans: &[Span], rtl: bool) -> Vec<Block> {
-    rows_blocks_marked(rows, spans, rtl, &FxHashMap::default())
+    rows_blocks_marked(rows, spans, rtl, FxHashMap::default())
 }
 
 /// [`rows_blocks`] with cell marks, by position in `rows` and column of the row.
@@ -1774,7 +1802,7 @@ pub(crate) fn rows_blocks_marked(
     rows: Vec<Option<Vec<String>>>,
     spans: &[Span],
     rtl: bool,
-    cells: &FxHashMap<(usize, usize), CellMark>,
+    cells: FxHashMap<(usize, usize), Mk>,
 ) -> Vec<Block> {
     // Runs of non-blank rows with the position of each row in `rows`.
     type Run = (Vec<Vec<String>>, Vec<usize>);
@@ -1852,7 +1880,7 @@ pub(crate) fn rows_blocks_marked(
         }
     }
     let mut local_cells: Vec<Vec<CellMark>> = vec![Vec::new(); groups.len()];
-    for (&(r, c), m) in cells {
+    for ((r, c), m) in cells {
         let Some(&g) = group_of.get(&r) else { continue };
         let Some(at) = groups.get(g).map(|(_, at)| at) else {
             continue;
@@ -1861,10 +1889,7 @@ pub(crate) fn rows_blocks_marked(
             continue;
         };
         if let Some(l) = local_cells.get_mut(g) {
-            let mut m = m.clone();
-            m.row = pos;
-            m.col = c;
-            l.push(m);
+            l.push(m.at(pos, c));
         }
     }
     let mut blocks = Vec::new();

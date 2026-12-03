@@ -355,19 +355,19 @@ fn plain(s: &str, html: bool) -> String {
 pub(crate) fn cell_markers(cm: &CellMark, html: bool) -> String {
     let mut s = String::new();
     let mut tags: Vec<String> = Vec::new();
-    if let Some(f) = &cm.fill {
-        tags.push(format!("fill:{}", plain(&color_label(f), html)));
+    if let Some(f) = cm.fill {
+        tags.push(format!("fill:{}", plain(&color_label(&f.hex()), html)));
     }
-    if let Some(c) = &cm.color {
-        tags.push(format!("color:{}", plain(&color_label(c), html)));
+    if let Some(c) = cm.color {
+        tags.push(format!("color:{}", plain(&color_label(&c.hex()), html)));
     }
-    if let Some(r) = &cm.rule {
+    if let Some(r) = cm.rule() {
         tags.push(format!("rule:{}", plain(r, html)));
     }
     for t in tags {
         s.push_str(&format!(" [{t}]"));
     }
-    for c in &cm.comments {
+    for c in cm.comments() {
         s.push_str(&format!(" [^{}]", plain(c, html)));
     }
     s

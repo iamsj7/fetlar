@@ -172,12 +172,9 @@ fn table(b: &Block, out: &mut String, limit: usize) {
                 .and_then(|k| b.cell_marks.get(k))
             {
                 // Fills and colours (read with `marks`): RRGGBB only, so nothing else can get into the style.
-                fn hex(c: &Option<String>) -> Option<&str> {
-                    c.as_deref()
-                        .filter(|c| c.len() == 6 && c.bytes().all(|x| x.is_ascii_hexdigit()))
-                }
-                let fill = hex(&m.fill);
-                let text = hex(&m.color);
+                let fill = m.fill.map(crate::Rgb::hex);
+                let text = m.color.map(crate::Rgb::hex);
+                let (fill, text) = (fill.as_deref(), text.as_deref());
                 if fill.is_some() || text.is_some() {
                     out.push_str(" style=\"");
                     if let Some(f) = fill {

@@ -6,7 +6,7 @@ use super::{cell_col, merge_ref};
 use crate::chart::parse_float;
 use crate::error::Result;
 use crate::marks::{from_hsl, hsl, rgb};
-use crate::model::{Block, Extra, Kind};
+use crate::model::{Block, Extra, Kind, Rgb};
 use crate::pkg::{parse_xml, Package, A, S};
 use crate::util::{has_text, strip};
 use crate::xml::{child, children, iter, kids, text, Node};
@@ -166,8 +166,8 @@ fn apply_tint(hex: &str, tint: f64) -> String {
 /// A fill and a font colour.
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub(super) struct Look {
-    pub fill: Option<String>,
-    pub color: Option<String>,
+    pub fill: Option<Rgb>,
+    pub color: Option<Rgb>,
 }
 
 impl Look {
@@ -177,11 +177,11 @@ impl Look {
 
     fn describe(&self) -> String {
         let mut p = Vec::new();
-        if let Some(f) = &self.fill {
-            p.push(format!("fill {}", crate::marks::color_label(f)));
+        if let Some(f) = self.fill {
+            p.push(format!("fill {}", crate::marks::color_label(&f.hex())));
         }
-        if let Some(c) = &self.color {
-            p.push(format!("text {}", crate::marks::color_label(c)));
+        if let Some(c) = self.color {
+            p.push(format!("text {}", crate::marks::color_label(&c.hex())));
         }
         p.join(", ")
     }
@@ -221,9 +221,10 @@ pub(super) fn styles(root: Node, pal: &Palette) -> Styles {
     if let Some(xfs) = child(root, S, "cellXfs") {
         for xf in children(xfs, S, "xf") {
             let at = |name: &str| xf.attribute(name).and_then(|v| v.parse::<usize>().ok());
+            let rgb = |v: Option<&Option<String>>| v.and_then(|c| Rgb::parse(c.as_deref()?));
             out.xf.push(Look {
-                fill: at("fillId").and_then(|i| fills.get(i).cloned().flatten()),
-                color: at("fontId").and_then(|i| fonts.get(i).cloned().flatten()),
+                fill: rgb(at("fillId").and_then(|i| fills.get(i))),
+                color: rgb(at("fontId").and_then(|i| fonts.get(i))),
             });
         }
     }
@@ -237,7 +238,10 @@ pub(super) fn styles(root: Node, pal: &Palette) -> Styles {
                         .or_else(|| child(p, S, "fgColor").and_then(|c| pal.resolve(c)))
                 });
             let color = child(d, S, "font").and_then(|f| font_color(f, pal));
-            out.dxf.push(Look { fill, color });
+            out.dxf.push(Look {
+                fill: fill.as_deref().and_then(Rgb::parse),
+                color: color.as_deref().and_then(Rgb::parse),
+            });
         }
     }
     out
@@ -597,10 +601,10 @@ fn apply(
                 .entry((r, c))
                 .or_insert_with(|| (Look::default(), desc.to_string()));
             if e.0.fill.is_none() {
-                e.0.fill.clone_from(&look.fill);
+                e.0.fill = look.fill;
             }
             if e.0.color.is_none() {
-                e.0.color.clone_from(&look.color);
+                e.0.color = look.color;
             }
         }
     };

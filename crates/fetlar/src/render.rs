@@ -251,8 +251,8 @@ fn marked_cell(b: &Block, i: usize, j: usize, norm: Normalize, html: bool) -> Op
     let cm = b.cell_marks.get(k)?;
     let raw = b.rows.as_ref()?.get(i)?.get(j)?;
     let esc_cell: &dyn Fn(&str) -> String = if html { &html_esc } else { &esc };
-    let mut s = render_marks::marked(raw, None, &cm.marks, norm, true, "<br>", esc_cell, html);
-    if let Some(l) = cm.link.as_deref().filter(|_| has_text(raw)) {
+    let mut s = render_marks::marked(raw, None, cm.marks(), norm, true, "<br>", esc_cell, html);
+    if let Some(l) = cm.link().filter(|_| has_text(raw)) {
         s = if html {
             format!(
                 "<a href=\"{}\">{s}</a>",
