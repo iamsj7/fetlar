@@ -168,3 +168,99 @@ fn embedded_video_and_linked_audio() {
         "{plain}"
     );
 }
+
+fn coloured(clr: &str) -> String {
+    format!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"><a:solidFill>{clr}</a:solidFill></a:rPr><a:t>Word</a:t></a:r></a:p></p:txBody></p:sp>"#
+    )
+}
+
+fn colour_of(clr: &str) -> String {
+    let m = md(&read_bytes(deck(&coloured(clr), "", &[], &[]), &marks()).unwrap());
+    let key = "data-text-color=\"";
+    let at = m.find(key).unwrap_or_else(|| panic!("no colour in {m}")) + key.len();
+    m[at..at + 6].to_string()
+}
+
+#[test]
+fn colour_modifiers_known_results() {
+    // tint 80 %: 80 % of black and 20 % white (0.2 in linear light), mixed in linear light.
+    assert_eq!(
+        colour_of(r#"<a:srgbClr val="000000"><a:tint val="80000"/></a:srgbClr>"#),
+        "7C7C7C"
+    );
+    // shade 25 % of white: a quarter of the light left.
+    assert_eq!(
+        colour_of(r#"<a:srgbClr val="FFFFFF"><a:shade val="25000"/></a:srgbClr>"#),
+        "898989"
+    );
+    // satMod halves the saturation of red (HSL 0, 1, 0.5).
+    assert_eq!(
+        colour_of(r#"<a:srgbClr val="FF0000"><a:satMod val="50000"/></a:srgbClr>"#),
+        "BF4040"
+    );
+    assert_eq!(
+        colour_of(r#"<a:srgbClr val="FF0000"><a:satOff val="-50000"/></a:srgbClr>"#),
+        "BF4040"
+    );
+    // alpha does not change the colour.
+    assert_eq!(
+        colour_of(r#"<a:srgbClr val="00B050"><a:alpha val="40000"/></a:srgbClr>"#),
+        "00B050"
+    );
+    // modifiers apply in file order: lumMod then lumOff.
+    assert_eq!(
+        colour_of(
+            r#"<a:srgbClr val="FF0000"><a:lumMod val="50000"/><a:lumOff val="50000"/></a:srgbClr>"#
+        ),
+        "FF8080"
+    );
+    // complement and inverse.
+    assert_eq!(
+        colour_of(r#"<a:srgbClr val="FF0000"><a:comp/></a:srgbClr>"#),
+        "00FFFF"
+    );
+    assert_eq!(
+        colour_of(r#"<a:srgbClr val="FF0000"><a:inv/></a:srgbClr>"#),
+        "00FFFF"
+    );
+}
+
+#[test]
+fn slide_colour_map_override_is_applied() {
+    let theme = format!(
+        r#"<a:theme xmlns:a="{A}"><a:themeElements><a:clrScheme name="t"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F2937"/></a:dk2><a:lt2><a:srgbClr val="EEEEEE"/></a:lt2></a:clrScheme></a:themeElements></a:theme>"#
+    );
+    let master = format!(
+        r#"<p:sldMaster xmlns:p="{P}" xmlns:a="{A}"><p:cSld><p:spTree/></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2"/></p:sldMaster>"#
+    );
+    let layout = format!(
+        r#"<p:sldLayout xmlns:p="{P}" xmlns:a="{A}"><p:cSld><p:spTree/></p:cSld></p:sldLayout>"#
+    );
+    let parts = [
+        ("ppt/slideLayouts/slideLayout1.xml", layout),
+        (
+            "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+            rels(&[rel("m1", "slideMaster", "../slideMasters/slideMaster1.xml")]),
+        ),
+        ("ppt/slideMasters/slideMaster1.xml", master),
+        (
+            "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+            rels(&[rel("t1", "theme", "../theme/theme1.xml")]),
+        ),
+        ("ppt/theme/theme1.xml", theme),
+    ];
+    let slide_rels = [rel("l1", "slideLayout", "../slideLayouts/slideLayout1.xml")];
+    let body = coloured(r#"<a:schemeClr val="tx2"/>"#);
+    // Master map: tx2 is dk2.
+    let plain = md(&read_bytes(deck(&body, "", &slide_rels, &parts), &marks()).unwrap());
+    assert!(plain.contains("data-text-color=\"1F2937"), "{plain}");
+    // The slide maps tx2 to lt2.
+    let ovr = r#"<p:clrMapOvr><a:overrideClrMapping bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:clrMapOvr>"#;
+    let m = md(&read_bytes(deck(&body, ovr, &slide_rels, &parts), &marks()).unwrap());
+    assert!(m.contains("data-text-color=\"EEEEEE"), "{m}");
+    // masterClrMapping keeps the master's map.
+    let keep = r#"<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"#;
+    let m = md(&read_bytes(deck(&body, keep, &slide_rels, &parts), &marks()).unwrap());
+    assert!(m.contains("data-text-color=\"1F2937"), "{m}");
+}

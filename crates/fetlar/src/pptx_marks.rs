@@ -1,8 +1,8 @@
 //! PowerPoint marks (`Options::marks`): run colours, highlights and bold, shape fills (with theme colours
 //! resolved through the slide's master and theme) and comments, legacy and modern, with their threads.
 //!
-//! Decisions: the slide's own colour-map override (`p:clrMapOvr`) is not applied (the master's map is);
-//! only `lumMod` and `lumOff` colour modifiers are applied; text of shapes a diagram consumed carries no run
+//! Decisions: the colour map is the master's, overridden by the layout's and then the slide's own
+//! `p:clrMapOvr`; colour modifiers are applied in file order (tint and shade in linear light); text of shapes a diagram consumed carries no run
 //! marks (comments anchored to such a shape still appear, named after the shape).
 
 use crate::marks::{color_name, from_hsl, hsl, rgb};
@@ -83,6 +83,26 @@ impl Theme {
         t
     }
 
+    /// This theme with the colour map a part's `p:clrMapOvr` overrides it with (`root` is the slide or
+    /// layout; `a:masterClrMapping` and no element leave the map as it is).
+    pub fn with_override(&self, root: Node) -> Theme {
+        let Some(m) = child(root, P, "clrMapOvr").and_then(|o| child(o, A, "overrideClrMapping"))
+        else {
+            return Theme {
+                colors: self.colors.clone(),
+                map: self.map.clone(),
+            };
+        };
+        let mut map = self.map.clone();
+        for a in m.attributes() {
+            map.insert(a.name().to_string(), a.value().to_string());
+        }
+        Theme {
+            colors: self.colors.clone(),
+            map,
+        }
+    }
+
     fn scheme(&self, name: &str) -> Option<String> {
         let default = match name {
             "bg1" => "lt1",
@@ -118,20 +138,58 @@ impl Theme {
             "schemeClr" => self.scheme(val)?,
             _ => preset(val)?,
         };
-        let pct = |name: &str| {
-            kids(c)
-                .find(|m| m.tag_name().name() == name)
-                .and_then(|m| m.attribute("val"))
+        // Modifiers apply in the order the file lists them (ECMA-376 §20.1.2.3); alpha only changes
+        // opacity, so the colour's name ignores it.
+        let mut cur = base;
+        for m in kids(c) {
+            if m.tag_name().namespace() != Some(A) {
+                continue;
+            }
+            let v = m
+                .attribute("val")
                 .and_then(|v| v.trim().parse::<f64>().ok())
-                .map(|v| v / 100_000.0)
-        };
-        let (lum_mod, lum_off) = (pct("lumMod"), pct("lumOff"));
-        if lum_mod.is_none() && lum_off.is_none() {
-            return Some(base);
+                .map(|v| v / 100_000.0);
+            let name = m.tag_name().name();
+            cur = match (name, v) {
+                ("tint", Some(v)) => linear_mix(&cur, v, 1.0)?,
+                ("shade", Some(v)) => linear_mix(&cur, v, 0.0)?,
+                ("comp", _) => {
+                    let (h, s, l) = hsl(&cur)?;
+                    from_hsl(h + 180.0, s, l)
+                }
+                ("inv", _) => {
+                    let (r, g, b) = bytes(&cur)?;
+                    format!("{:02X}{:02X}{:02X}", 255 - r, 255 - g, 255 - b)
+                }
+                ("gray", _) => {
+                    let (r, g, b) = bytes(&cur)?;
+                    let y = (0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b))
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                    format!("{y:02X}{y:02X}{y:02X}")
+                }
+                (
+                    "lumMod" | "lumOff" | "lum" | "satMod" | "satOff" | "sat" | "hueMod" | "hueOff"
+                    | "hue",
+                    Some(v),
+                ) => {
+                    let (h, s, l) = hsl(&cur)?;
+                    match name {
+                        "lumMod" => from_hsl(h, s, (l * v).clamp(0.0, 1.0)),
+                        "lumOff" => from_hsl(h, s, (l + v).clamp(0.0, 1.0)),
+                        "lum" => from_hsl(h, s, v.clamp(0.0, 1.0)),
+                        "satMod" => from_hsl(h, (s * v).clamp(0.0, 1.0), l),
+                        "satOff" => from_hsl(h, (s + v).clamp(0.0, 1.0), l),
+                        "sat" => from_hsl(h, v.clamp(0.0, 1.0), l),
+                        "hueMod" => from_hsl(h * v, s, l),
+                        "hueOff" => from_hsl(h + v * 360.0, s, l),
+                        _ => from_hsl(v * 360.0, s, l),
+                    }
+                }
+                _ => cur,
+            };
         }
-        let (h, s, l) = hsl(&base)?;
-        let l = (l * lum_mod.unwrap_or(1.0) + lum_off.unwrap_or(0.0)).clamp(0.0, 1.0);
-        Some(from_hsl(h, s, l))
+        Some(cur)
     }
 
     /// Colour, highlight, bold and italic of a run's properties (`a:rPr`).
@@ -155,6 +213,35 @@ impl Theme {
     pub fn shape_fill(&self, sp: Node) -> Option<String> {
         path(sp, &[(P, "spPr"), (A, "solidFill")]).and_then(|f| self.color(f))
     }
+}
+
+fn bytes(hex: &str) -> Option<(u8, u8, u8)> {
+    let h = rgb(hex)?;
+    let b = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok());
+    Some((b(0)?, b(2)?, b(4)?))
+}
+
+/// `tint` (towards white, `target` 1) and `shade` (towards black, `target` 0): Office mixes in linear light,
+/// not in the gamma-encoded values the file holds.
+fn linear_mix(hex: &str, amount: f64, target: f64) -> Option<String> {
+    let (r, g, b) = bytes(hex)?;
+    let amount = amount.clamp(0.0, 1.0);
+    let f = |v: u8| {
+        let c = f64::from(v) / 255.0;
+        let lin = if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        };
+        let mixed = lin * amount + target * (1.0 - amount);
+        let enc = if mixed <= 0.003_130_8 {
+            mixed * 12.92
+        } else {
+            1.055 * mixed.powf(1.0 / 2.4) - 0.055
+        };
+        (enc * 255.0).round().clamp(0.0, 255.0) as u8
+    };
+    Some(format!("{:02X}{:02X}{:02X}", f(r), f(g), f(b)))
 }
 
 fn preset(name: &str) -> Option<String> {
