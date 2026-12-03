@@ -14,6 +14,7 @@ pub mod cells;
 mod chart;
 pub mod diff;
 mod docx;
+pub mod edit;
 mod error;
 mod html;
 mod images;

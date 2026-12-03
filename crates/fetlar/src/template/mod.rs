@@ -19,11 +19,11 @@
 //! executed: placeholders can read values, format them and repeat or skip blocks, nothing else.
 
 mod data;
-mod docx;
+pub(crate) mod docx;
 mod external;
 mod formulas;
 mod images;
-mod refs;
+pub(crate) mod refs;
 pub(crate) mod syntax;
 mod xlsx;
 

@@ -94,3 +94,44 @@ pub fn json(doc: &Document) -> Value {
 pub fn block(doc: &Document, i: usize) -> Value {
     json(doc)["pages"][0]["blocks"][i].clone()
 }
+
+/// The parts of a zip: name and (uncompressed) bytes.
+pub fn entries(zip_bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)).unwrap();
+    let mut m = std::collections::BTreeMap::new();
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).unwrap();
+        let mut b = Vec::new();
+        f.read_to_end(&mut b).unwrap();
+        m.insert(f.name().unwrap().to_string(), b);
+    }
+    m
+}
+
+/// One part of a zip as text.
+pub fn part(zip_bytes: &[u8], name: &str) -> String {
+    String::from_utf8(entries(zip_bytes).remove(name).unwrap()).unwrap()
+}
+
+/// Asserts that every zip entry except those in `touched` is byte-identical in `a` and `b`, and that the
+/// two files hold the same entries (apart from `touched`, which may be new in `b`).
+pub fn same_entries_except(a: &[u8], b: &[u8], touched: &[&str]) {
+    let (ea, eb) = (entries(a), entries(b));
+    for (name, bytes) in &ea {
+        if touched.contains(&name.as_str()) {
+            continue;
+        }
+        assert_eq!(
+            eb.get(name),
+            Some(bytes),
+            "part {name} changed but is not in the touched list {touched:?}"
+        );
+    }
+    for name in eb.keys() {
+        assert!(
+            ea.contains_key(name) || touched.contains(&name.as_str()),
+            "new part {name} is not in the touched list {touched:?}"
+        );
+    }
+}
