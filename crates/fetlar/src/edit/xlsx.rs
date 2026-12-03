@@ -1,7 +1,7 @@
 //! Editing Excel files: a cell is found (or made, in order) in the sheet's XML and replaced; its style and
 //! everything else in the workbook stay as they were.
 
-use super::xmlx::{close_tag, esc_attr, esc_text, is, prefix_of, raw, slice, splice};
+use super::xmlx::{close_tag, esc_attr, esc_text, is, open_tag, prefix_of, raw, slice, splice};
 use super::{Applied, CellValue, Ctx, Edit};
 use crate::error::{invalid, Result};
 use crate::pkg::{parse_xml, Package, R, S};
@@ -220,6 +220,51 @@ fn add_attr(raw_el: &str, attr: &str) -> String {
     )
 }
 
+/// The attributes of `el`'s start tag as written, with their prefixes and the namespace declarations
+/// (`xr:uid`, `xmlns:x14ac`), less the un-prefixed attributes named in `drop`. Starts with a space when not
+/// empty.
+fn kept_attrs(src: &str, el: &Node, drop: &[&str]) -> String {
+    let start = el.range().start;
+    let head = open_tag(src, el);
+    let name_end = head
+        .char_indices()
+        .skip(1)
+        .find(|(_, c)| c.is_whitespace() || *c == '/' || *c == '>')
+        .map_or(head.len(), |(i, _)| i);
+    let tail = head
+        .trim_end_matches('>')
+        .trim_end_matches('/')
+        .trim_end()
+        .len();
+    let mut cut: Vec<Range<usize>> = el
+        .attributes()
+        .filter(|a| a.namespace().is_none() && drop.contains(&a.name()))
+        .map(|a| {
+            let r = a.range();
+            let from = r.start.saturating_sub(start);
+            // The space before the attribute goes with it.
+            let lead = slice(head, 0..from).len()
+                - slice(head, 0..from)
+                    .trim_end_matches(char::is_whitespace)
+                    .len();
+            (from - lead)..r.end.saturating_sub(start)
+        })
+        .collect();
+    cut.sort_by_key(|r| r.start);
+    let mut out = String::new();
+    let mut at = name_end;
+    for r in cut {
+        if r.start > at {
+            out.push_str(slice(head, at..r.start.min(tail)));
+        }
+        at = at.max(r.end);
+    }
+    if at < tail {
+        out.push_str(slice(head, at..tail));
+    }
+    out
+}
+
 /// Set one cell. Returns whether the cell held a formula before.
 fn set_cell(
     ctx: &mut Ctx,
@@ -311,11 +356,7 @@ fn set_cell(
                     i64::from(c.col) - i64::from(*mc),
                 );
                 let expanded = refs::render(&moved, "", &mut |_, r, _, _| Some(i64::from(r)));
-                let extra: String = f
-                    .attributes()
-                    .filter(|a| !matches!(a.name(), "t" | "si" | "ref"))
-                    .map(|a| format!(" {}=\"{}\"", a.name(), esc_attr(a.value())))
-                    .collect();
+                let extra = kept_attrs(&src, &f, &["t", "si", "ref"]);
                 edits.push((
                     f.range(),
                     format!("<{px}f{extra}>{}</{px}f>", esc_text(&expanded)),
@@ -328,11 +369,13 @@ fn set_cell(
     let make = |old: Option<Node>| -> String {
         let mut attrs = format!(" r=\"{target}\"");
         if let Some(o) = old {
-            for a in o.attributes() {
-                if !matches!(a.name(), "r" | "t") {
-                    attrs.push_str(&format!(" {}=\"{}\"", a.name(), esc_attr(a.value())));
-                }
-            }
+            // Cell metadata (dynamic arrays, rich values) belongs to a formula's result.
+            let drop: &[&str] = if matches!(value, CellValue::Formula(_)) {
+                &["r", "t"]
+            } else {
+                &["r", "t", "cm", "vm"]
+            };
+            attrs.push_str(&kept_attrs(&src, &o, drop));
         }
         if let Some(t) = t_attr {
             attrs.push_str(&format!(" t=\"{t}\""));

@@ -361,3 +361,63 @@ fn cell_text_xml_cannot_hold_is_refused() {
         .is_err());
     }
 }
+
+fn one_sheet(sheet: &str) -> Vec<u8> {
+    package(&[
+        (
+            "_rels/.rels",
+            rels(&[rel("r1", "officeDocument", "xl/workbook.xml")]),
+        ),
+        (
+            "xl/workbook.xml",
+            format!(
+                r#"<workbook xmlns="{S}" xmlns:r="{R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+            ),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            rels(&[rel("rId1", "worksheet", "worksheets/sheet1.xml")]),
+        ),
+        ("xl/worksheets/sheet1.xml", sheet.to_string()),
+    ])
+}
+
+#[test]
+fn prefixed_attributes_keep_their_prefix() {
+    const XR: &str = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision";
+    let sheet = format!(
+        r#"<worksheet xmlns="{S}" xmlns:xr="{XR}"><sheetData><row r="1"><c r="A1" s="1" xr:uid="{{A}}" cm="1"><v>1</v></c><c r="B1" xmlns:x="urn:x" x:k="v" t="n"><v>2</v></c><c r="C1"><f t="shared" ref="C1:C2" si="0" xr:uid="{{F}}">A1*2</f><v>2</v></c></row><row r="2"><c r="C2"><f t="shared" si="0" xr:uid="{{G}}"/><v>2</v></c></row></sheetData></worksheet>"#
+    );
+    let wb = one_sheet(&sheet);
+    let (out, _) = edit(
+        &wb,
+        None,
+        &[
+            num("A1", 5.0),
+            set("B1", CellValue::Formula("A1+1".into())),
+            num("C1", 7.0),
+        ],
+        &EditOptions::default(),
+    )
+    .unwrap();
+    let xml = part(&out, "xl/worksheets/sheet1.xml");
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    // Prefixes and the declaration on the cell itself stay; cell metadata goes with a plain value.
+    assert!(
+        xml.contains(r#"<c r="A1" s="1" xr:uid="{A}"><v>5</v></c>"#),
+        "{xml}"
+    );
+    assert!(
+        xml.contains(r#"<c r="B1" xmlns:x="urn:x" x:k="v"><f>A1+1</f>"#),
+        "{xml}"
+    );
+    // The cell that shared C1's formula gets its own, with its attributes as written.
+    assert!(xml.contains(r#"<f xr:uid="{G}">A2*2</f>"#), "{xml}");
+    assert!(!xml.contains(" uid="), "{xml}");
+    assert!(doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "c")
+        .all(|c| c
+            .attributes()
+            .all(|a| a.name() != "uid" || a.namespace() == Some(XR))));
+}
