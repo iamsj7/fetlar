@@ -1566,11 +1566,79 @@ impl<'p> Docx<'p> {
     }
 
     /// `doc` is the parsed main part.
-    pub fn pages(mut self, doc: &roxmltree::Document) -> Result<Vec<Page>> {
+    pub fn pages(self, doc: &roxmltree::Document) -> Result<Vec<Page>> {
         let body = child(doc.root_element(), W, "body")
             .ok_or_else(|| invalid("DOCX has no document body"))?;
-        let header = self.header_footer("header")?;
-        let mut blocks = self.blocks(body);
+        self.pages_with(|d, all| {
+            all.append(&mut d.blocks(body));
+            Ok(())
+        })
+    }
+
+    /// [`pages`](Self::pages) from the main part's text `src` cut into pieces (the messages of
+    /// [`crate::docx_body::scan`], which may still be coming): each piece is parsed and read in turn, so only
+    /// one piece's DOM is in memory. An error (malformed XML among them, or the cutting stopped) means the
+    /// caller should read the whole part instead, which says what is wrong.
+    pub(crate) fn pages_cut(
+        self,
+        src: &str,
+        msgs: &mut dyn Iterator<Item = crate::docx_body::Msg>,
+    ) -> Result<Vec<Page>> {
+        use crate::docx_body::Msg;
+        let uncut = || invalid("DOCX body could not be cut");
+        let Some(Msg::Head { head, tail }) = msgs.next() else {
+            return Err(uncut());
+        };
+        self.pages_with(|d, out| {
+            let mut buf = String::new();
+            loop {
+                match msgs.next() {
+                    Some(Msg::Piece(r)) => {
+                        if d.pkg.over_time() {
+                            // The read fails on time; the rest is not read.
+                            return Ok(());
+                        }
+                        let piece = src.get(r).ok_or_else(uncut)?;
+                        buf.clear();
+                        buf.reserve(head.len() + piece.len() + tail.len());
+                        buf.push_str(&head);
+                        buf.push_str(piece);
+                        buf.push_str(&tail);
+                        let doc = parse_xml(&buf)?;
+                        let body = child(doc.root_element(), W, "body").ok_or_else(uncut)?;
+                        out.extend(d.blocks(body));
+                    }
+                    Some(Msg::End { body_tag, body }) => {
+                        // What the pieces do not cover is checked as the whole part would be, and the element
+                        // cut as the body must be the document's one w:body.
+                        let skeleton = crate::docx_body::skeleton(src, &body).ok_or_else(uncut)?;
+                        let sk = parse_xml(&skeleton)?;
+                        let root = sk.root_element();
+                        let mut bodies = children(root, W, "body");
+                        let first = bodies.next().map(|b| b.range().start);
+                        if !is(root, W, "document")
+                            || first != Some(body_tag)
+                            || bodies.next().is_some()
+                        {
+                            return Err(uncut());
+                        }
+                        return Ok(());
+                    }
+                    _ => return Err(uncut()),
+                }
+            }
+        })
+    }
+
+    /// The document's page: headers, the body (`body` reads it, onto the blocks it is given), notes, comments
+    /// and footers.
+    fn pages_with(
+        mut self,
+        body: impl FnOnce(&mut Self, &mut Vec<Block>) -> Result<()>,
+    ) -> Result<Vec<Page>> {
+        // The body's blocks go straight after the header's.
+        let mut all = self.header_footer("header")?;
+        body(&mut self, &mut all)?;
         self.pkg.check_time()?;
         let footer = self.header_footer("footer")?;
         let comment_blocks = self.comment_blocks()?;
@@ -1599,8 +1667,6 @@ impl<'p> Docx<'p> {
                 }
             }
         }
-        let mut all = header;
-        all.append(&mut blocks);
         all.extend(notes_blocks);
         all.extend(comment_blocks);
         all.extend(footer);

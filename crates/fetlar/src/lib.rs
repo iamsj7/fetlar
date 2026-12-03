@@ -15,6 +15,7 @@ mod chart;
 mod diagram;
 pub mod diff;
 mod docx;
+mod docx_body;
 pub mod edit;
 mod error;
 mod html;
@@ -194,7 +195,52 @@ fn read_with_hint(data: Vec<u8>, hint: Option<InputFormat>, opts: &Options) -> R
     read_office(data, opts)
 }
 
+/// Word main parts at least this large are read in pieces.
+const CUT_MIN_BYTES: usize = 1 << 20;
+
+/// A Word document's pages with its body read in pieces. The part is cut on another thread while the pieces
+/// found so far are read (one thread when `opts.parallel` is off).
+fn read_docx_cut(
+    pkg: &Package,
+    main: &str,
+    src: &str,
+    opts: &Options,
+    mut images: images::Images,
+) -> Result<Vec<Page>> {
+    let read = |msgs: &mut dyn Iterator<Item = docx_body::Msg>, images: &mut images::Images| {
+        docx::Docx::new(pkg, main, images, opts.hidden, opts.marks)?
+            .with_diagrams(opts.diagrams)
+            .pages_cut(src, msgs)
+    };
+    let over_time = || pkg.over_time();
+    let at_once = |images: &mut images::Images| {
+        let msgs = docx_body::cut(src, &over_time)
+            .ok_or_else(|| Error::Invalid("DOCX body could not be cut".into()))?;
+        read(&mut msgs.into_iter(), images)
+    };
+    if !opts.parallel {
+        return at_once(&mut images);
+    }
+    std::thread::scope(|s| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cutter = std::thread::Builder::new().spawn_scoped(s, move || {
+            // Stops when the reader is gone; a part that can't be cut ends without `Msg::End`.
+            docx_body::scan(src, &over_time, &mut |m| tx.send(m).is_ok());
+        });
+        match cutter {
+            Ok(_) => read(&mut rx.into_iter(), &mut images),
+            // No thread to be had: cut first, then read.
+            Err(_) => at_once(&mut images),
+        }
+    })
+}
+
 fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
+    read_office_cut_at(data, opts, CUT_MIN_BYTES)
+}
+
+/// [`read_office`], with Word main parts of `cut_min` bytes or more read in pieces.
+fn read_office_cut_at(data: Vec<u8>, opts: &Options, cut_min: usize) -> Result<Document> {
     let pkg = Package::open(data, opts.limits, opts.deadline)?;
     let main = pkg
         .rel_of_type("", "officeDocument")?
@@ -204,12 +250,35 @@ fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
             "The Office file is damaged: its main document part is missing".into(),
         ));
     }
-    // The main part is parsed once here and handed to the reader for its kind.
     let src = pkg.text(&main)?;
+    let new_images = || {
+        let mut images = images::Images::new(opts.images, opts.max_images);
+        images.marks = opts.marks;
+        images
+    };
+    // A large Word body is read in pieces (a DOM of the whole part takes many times its size). Any failure but
+    // the time limit reads it again below as a whole part, which gives the same blocks and says what is wrong
+    // exactly as before.
+    if src.len() >= cut_min && docx_body::root_is_document(&src) {
+        match read_docx_cut(&pkg, &main, &src, opts, new_images()) {
+            Ok(pages) => {
+                if pkg.expired() {
+                    return Err(error::timeout());
+                }
+                return Ok(Document {
+                    kind: DocKind::Docx,
+                    pages,
+                    warnings: Vec::new(),
+                });
+            }
+            Err(e @ Error::Timeout(_)) => return Err(e),
+            Err(_) => {}
+        }
+    }
+    // The main part is parsed once here and handed to the reader for its kind.
     let doc = parse_xml(&src)?;
     let tn = doc.root_element().tag_name();
-    let mut images = images::Images::new(opts.images, opts.max_images);
-    images.marks = opts.marks;
+    let mut images = new_images();
     let mut warnings = Vec::new();
     let (kind, pages) = match (tn.namespace().unwrap_or(""), tn.name()) {
         (W, "document") => (
@@ -345,5 +414,65 @@ impl Document {
             serde_json::to_writer(w, self)
         };
         r.map_err(std::io::Error::from)
+    }
+}
+
+#[cfg(test)]
+mod cut_tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+    use super::*;
+
+    /// Every Word fixture read in pieces (on one thread and on two) gives exactly what the whole part gives.
+    #[test]
+    fn word_bodies_read_in_pieces_match_the_whole_part() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut n = 0;
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            if path.extension().and_then(|x| x.to_str()) != Some("docx") {
+                continue;
+            }
+            let data = std::fs::read(&path).unwrap();
+            for (marks, hidden) in [(false, false), (true, true)] {
+                let whole_opts = Options {
+                    marks,
+                    hidden,
+                    images: true,
+                    ..Options::default()
+                };
+                let whole = read_office_cut_at(data.clone(), &whole_opts, usize::MAX).unwrap();
+                for parallel in [false, true] {
+                    let opts = Options {
+                        parallel,
+                        ..whole_opts
+                    };
+                    // The pieces are really what is read (not the whole part after a failed cut).
+                    let pkg = Package::open(data.clone(), opts.limits, None).unwrap();
+                    let main = pkg.rel_of_type("", "officeDocument").unwrap().unwrap();
+                    let src = pkg.text(&main).unwrap();
+                    let mut images = images::Images::new(opts.images, opts.max_images);
+                    images.marks = opts.marks;
+                    let pages = read_docx_cut(&pkg, &main, &src, &opts, images)
+                        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                    let cut = Document {
+                        kind: DocKind::Docx,
+                        pages,
+                        warnings: Vec::new(),
+                    };
+                    let ro = RenderOptions::default();
+                    assert_eq!(cut.to_json(true), whole.to_json(true), "{}", path.display());
+                    assert_eq!(cut.to_markdown(&ro), whole.to_markdown(&ro));
+                    assert_eq!(cut.to_text(&ro), whole.to_text(&ro));
+                    assert_eq!(
+                        read_office_cut_at(data.clone(), &opts, 0)
+                            .unwrap()
+                            .to_json(true),
+                        whole.to_json(true)
+                    );
+                }
+            }
+            n += 1;
+        }
+        assert!(n >= 4, "Word fixtures missing");
     }
 }
