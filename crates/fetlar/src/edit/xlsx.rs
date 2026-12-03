@@ -4,7 +4,7 @@
 use super::xmlx::{close_tag, esc_attr, esc_text, is, prefix_of, raw, slice, splice};
 use super::{Applied, CellValue, Ctx, Edit};
 use crate::error::{invalid, Result};
-use crate::pkg::{parse_xml, R, S};
+use crate::pkg::{parse_xml, Package, R, S};
 use crate::template::refs::{self, CellRef};
 use roxmltree::Node;
 use std::ops::Range;
@@ -37,10 +37,10 @@ fn parse_address(s: &str) -> Result<(Option<String>, u32, u32)> {
     Ok((sheet, c.row, c.col))
 }
 
-fn sheets(ctx: &Ctx, main: &str) -> Result<Vec<SheetInfo>> {
-    let text = String::from_utf8_lossy(&ctx.pkg.read(main)?).into_owned();
+fn sheets(pkg: &Package, main: &str) -> Result<Vec<SheetInfo>> {
+    let text = String::from_utf8_lossy(&pkg.read(main)?).into_owned();
     let doc = parse_xml(&text)?;
-    let rels = ctx.pkg.rels(main)?;
+    let rels = pkg.rels(main)?;
     let mut out = Vec::new();
     for sh in doc.descendants().filter(|n| is(n, S, "sheet")) {
         let name = sh.attribute("name").unwrap_or("").to_string();
@@ -62,7 +62,7 @@ pub(super) fn apply(ctx: &mut Ctx, edits: &[Edit]) -> Result<()> {
         .pkg
         .rel_of_type("", "officeDocument")?
         .ok_or_else(|| invalid("Not an Excel file (no workbook part)"))?;
-    let list = sheets(ctx, &main)?;
+    let list = sheets(&ctx.pkg, &main)?;
     let mut recalc = false;
     for (i, e) in edits.iter().enumerate() {
         ctx.tick()?;
@@ -478,4 +478,41 @@ fn full_calc_on_load(ctx: &mut Ctx, main: &str) -> Result<()> {
     };
     let out = splice(&src, vec![edit]);
     ctx.put(main, out)
+}
+
+/// The sheet, defined and table names of a workbook, which a formula can refer to.
+pub(super) fn names(pkg: &Package) -> Result<super::WorkbookNames> {
+    let main = pkg
+        .rel_of_type("", "officeDocument")?
+        .ok_or_else(|| invalid("Not an Excel file (no workbook part)"))?;
+    let list = sheets(pkg, &main)?;
+    let text = String::from_utf8_lossy(&pkg.read(&main)?).into_owned();
+    let doc = parse_xml(&text)?;
+    let defined_names = doc
+        .descendants()
+        .filter(|n| is(n, S, "definedName"))
+        .filter_map(|n| n.attribute("name").map(str::to_string))
+        .collect();
+    let mut tables = Vec::new();
+    for sh in &list {
+        pkg.check_time()?;
+        for r in pkg.rels(&sh.part)?.iter().filter(|r| r.typ == "table") {
+            if !r.external && pkg.has(&r.target) {
+                let t = String::from_utf8_lossy(&pkg.read(&r.target)?).into_owned();
+                let d = parse_xml(&t)?;
+                let root = d.root_element();
+                if let Some(n) = root
+                    .attribute("displayName")
+                    .or_else(|| root.attribute("name"))
+                {
+                    tables.push(n.to_string());
+                }
+            }
+        }
+    }
+    Ok(super::WorkbookNames {
+        sheets: list.into_iter().map(|s| s.name).collect(),
+        defined_names,
+        tables,
+    })
 }

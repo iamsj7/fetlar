@@ -159,8 +159,13 @@ pub(super) fn apply(ctx: &mut Ctx, edits: &[Edit]) -> Result<()> {
         }
         let scope = targets(ctx, &all, *slide, *notes, n)?;
         let mut total = 0;
+        let mut found: Vec<(&Target, usize, String)> = Vec::new();
         for t in &scope {
-            total += replace_part(ctx, &t.part, find, with, true)?;
+            let (count, text) = replace_part(ctx, &t.part, find, with)?;
+            total += count;
+            if let Some(text) = text {
+                found.push((t, count, text));
+            }
         }
         if total == 0 {
             return Err(invalid(format!(
@@ -175,10 +180,9 @@ pub(super) fn apply(ctx: &mut Ctx, edits: &[Edit]) -> Result<()> {
             )));
         }
         let mut where_ = Vec::new();
-        for t in &scope {
-            if replace_part(ctx, &t.part, find, with, false)? > 0 {
-                where_.push(t.label.clone());
-            }
+        for (t, _, text) in found {
+            where_.push(t.label.clone());
+            ctx.put(&t.part, text)?;
         }
         ctx.applied.push(Applied {
             edit: n,
@@ -189,8 +193,14 @@ pub(super) fn apply(ctx: &mut Ctx, edits: &[Edit]) -> Result<()> {
     Ok(())
 }
 
-/// Replace in one slide or notes page; returns the number of matches. With `dry` nothing is changed.
-fn replace_part(ctx: &mut Ctx, part: &str, find: &str, with: &str, dry: bool) -> Result<usize> {
+/// Replace in one slide or notes page; returns the number of matches and the new text of the part (`None`
+/// when nothing matched).
+fn replace_part(
+    ctx: &mut Ctx,
+    part: &str,
+    find: &str,
+    with: &str,
+) -> Result<(usize, Option<String>)> {
     let src = ctx.text(part)?;
     let doc = parse_xml(&src)?;
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
@@ -210,9 +220,6 @@ fn replace_part(ctx: &mut Ctx, part: &str, find: &str, with: &str, dry: bool) ->
             continue;
         }
         count += spans.len();
-        if dry {
-            continue;
-        }
         for (idx, item) in items.iter().enumerate() {
             let Item::Leaf(leaf) = item else { continue };
             let Some(t) = runs::plain(&leaf.text, idx, &spans, with) else {
@@ -232,9 +239,5 @@ fn replace_part(ctx: &mut Ctx, part: &str, find: &str, with: &str, dry: bool) ->
             edits.push((leaf.node.range(), xml));
         }
     }
-    if !dry && count > 0 {
-        let out = splice(&src, edits);
-        ctx.put(part, out)?;
-    }
-    Ok(count)
+    Ok((count, (count > 0).then(|| splice(&src, edits))))
 }

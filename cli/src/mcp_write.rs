@@ -460,6 +460,7 @@ fn extensions(kind: &str) -> &'static [&'static str] {
         "csv" => &["csv"],
         "tsv" => &["tsv"],
         "xlsx" => &["xlsx"],
+        "pptx" => &["pptx"],
         _ => &["docx"],
     }
 }

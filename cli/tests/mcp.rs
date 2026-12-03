@@ -104,7 +104,8 @@ fn full_session() {
             "search_office_files",
             "index_status",
             "index_add_folder",
-            "compare_office_files"
+            "compare_office_files",
+            "edit_office_file"
         ]
     );
 

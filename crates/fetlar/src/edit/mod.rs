@@ -132,6 +132,23 @@ pub struct EditReport {
     pub notes: Vec<String>,
 }
 
+/// The names in an Excel workbook that a formula can refer to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkbookNames {
+    pub sheets: Vec<String>,
+    pub defined_names: Vec<String>,
+    pub tables: Vec<String>,
+}
+
+/// The sheet, defined and table names of an Excel workbook, for checking the formulas of `Set` edits.
+pub fn workbook_names(bytes: &[u8]) -> Result<WorkbookNames> {
+    let pkg = Package::open(bytes.to_vec(), Limits::default(), None)?;
+    if detect(&pkg)? != Kind::Xlsx {
+        return Err(invalid("Not an Excel file"));
+    }
+    xlsx::names(&pkg)
+}
+
 /// The kind of Office file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {

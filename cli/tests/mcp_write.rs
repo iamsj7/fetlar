@@ -131,7 +131,8 @@ fn tools_are_listed_with_valid_schemas() {
             "search_office_files",
             "index_status",
             "index_add_folder",
-            "compare_office_files"
+            "compare_office_files",
+            "edit_office_file"
         ]
     );
     for t in tools {

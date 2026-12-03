@@ -49,6 +49,7 @@ designed file, call describe_write_format with kind \"template\" for the syntax,
 `path`; it keeps the file's own styles, headers and numbering. One output per call: for a mail merge, call it once per record. \
 To make a new template, write it with write_office_file and put the {{tags}} in its text. Links to anything outside the template \
 are removed, pictures come only as data: URIs, and the reply lists warnings.\n\n\
+EDITING: edit_office_file changes text in a Word or PowerPoint file, or cells in an Excel file, in place and offline (`path`, `output`, `edits`): everything else stays byte for byte. Word edits are tracked changes (author \"AI (Fetlar)\") unless `track` is false, so a person can review them; PowerPoint has no tracked changes; edits are all-or-nothing, and the reply shows what changed. Use it instead of regenerating a document to change one thing.\n\n\
 COMPARING: compare_office_files says what changed between two Word files, two workbooks (.xlsx or .xls) or two CSV/TSV files (old_path, new_path): changed words, cells, moved paragraphs, inserted rows, with where each is; it returns a summary and the JSON of `fetlar diff -f json`, in parts when long. Other pairs are refused with the list of what compares. It writes nothing.\n\n\
 SEARCH: when the user has indexed folders (`fetlar index add`), search_office_files finds a word or phrase across all of them at once, \
 with Arabic spelling variants and digits folded, and says which sheet, slide or section matched; then read that file with read_office_file. \
@@ -68,6 +69,7 @@ Tools:
   write_office_file      write a .csv, .tsv, .xlsx or .docx file from JSON content
   describe_write_format  the JSON content format of each kind, and the placeholder syntax of templates, with examples
   fill_office_template   fill a .docx or .xlsx template that has {{placeholders}} with JSON data (one output per call)
+  edit_office_file       change text in a .docx or .pptx, or cells in an .xlsx, in place (Word edits are tracked changes)
   search_office_files    search the files indexed with `fetlar index add` (sheet, slide or section and the matching line)
   index_status           folders indexed, files searchable or skipped, last update
   index_add_folder       add a folder to the index; only inside a folder the user allowed (`fetlar index mcp-allow`)
@@ -458,10 +460,9 @@ fn isolated_call(params: &Value) -> Value {
 }
 
 fn run_isolated(params: &Value, exe: PathBuf, what: &str, limit: Duration) -> Value {
-    let writing = params
-        .get("name")
-        .and_then(Value::as_str)
-        .is_some_and(|n| n.starts_with("write_") || n.starts_with("fill_"));
+    let writing = params.get("name").and_then(Value::as_str).is_some_and(|n| {
+        n.starts_with("write_") || n.starts_with("fill_") || n.starts_with("edit_")
+    });
     let input = params.to_string().into_bytes();
     let start = |exe: &PathBuf| {
         let mut cmd = Command::new(exe);
@@ -632,6 +633,7 @@ fn handle(msg: &Value) -> Option<Value> {
                 list.extend(crate::mcp_write::tools());
                 list.extend(crate::index::mcp_tools());
                 list.extend(crate::mcp_diff::tools());
+                list.push(crate::mcp_edit::tool());
             }
             json!({ "tools": all })
         }
@@ -721,6 +723,7 @@ fn call(params: &Value, budget: &Budget) -> Value {
         "describe_office_file" => describe(&args, budget),
         "read_office_file" => read(&args, budget),
         "compare_office_files" => crate::mcp_diff::call(&args, budget),
+        "edit_office_file" => crate::mcp_edit::call(&args, budget),
         _ => crate::index::mcp_call(name, &args)
             .or_else(|| crate::mcp_write::call(name, &args, budget))
             .unwrap_or_else(|| Err(format!("Unknown tool: {name}"))),

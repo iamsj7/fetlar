@@ -483,15 +483,11 @@ fn replace_para(
     px: &str,
     find: &str,
     with: &str,
-    dry: bool,
 ) -> Result<Option<(String, usize)>> {
     let items = scan(src, p);
     let spans = runs::find_in_runs(&run_texts(&items), find);
     if spans.is_empty() {
         return Ok(None);
-    }
-    if dry {
-        return Ok(Some((String::new(), spans.len())));
     }
     let author = ctx.opts.author.clone();
     let date = ctx.date.clone();
@@ -545,8 +541,14 @@ fn replace_para(
     Ok(Some((xml, spans.len())))
 }
 
-/// Replace in one part. With `dry` nothing is changed and only the matches are counted.
-fn replace_part(ctx: &mut Ctx, part: &str, find: &str, with: &str, dry: bool) -> Result<Hits> {
+/// Replace in one part. Returns the matches and the new text of the part (`None` when nothing matched);
+/// the caller puts it in place once every edit of the batch is known to apply.
+fn replace_part(
+    ctx: &mut Ctx,
+    part: &str,
+    find: &str,
+    with: &str,
+) -> Result<(Hits, Option<String>)> {
     let mut text = ctx.text(part)?;
     let mut todo: Option<HashSet<usize>> = None;
     let mut hits: Hits = Vec::new();
@@ -562,12 +564,12 @@ fn replace_part(ctx: &mut Ctx, part: &str, find: &str, with: &str, dry: bool) ->
             if todo.as_ref().is_some_and(|t| !t.contains(&idx)) {
                 continue;
             }
-            if let Some((xml, n)) = replace_para(ctx, &text, *p, &px, find, with, dry)? {
+            if let Some((xml, n)) = replace_para(ctx, &text, *p, &px, find, with)? {
                 cands.push((idx, p.range(), xml, n));
             }
         }
-        if dry {
-            return Ok(cands.iter().map(|c| (c.0, c.3)).collect());
+        if cands.is_empty() {
+            break;
         }
         debug_assert!(sorted_ranges(&cands));
         // A paragraph that holds a text box with matches of its own waits for the next round: the inner
@@ -592,9 +594,9 @@ fn replace_part(ctx: &mut Ctx, part: &str, find: &str, with: &str, dry: bool) ->
         }
         todo = Some(deferred);
     }
-    ctx.put(part, text)?;
     hits.sort_unstable();
-    Ok(hits)
+    let changed = (!hits.is_empty()).then_some(text);
+    Ok((hits, changed))
 }
 
 fn replace(
@@ -612,9 +614,13 @@ fn replace(
         )));
     }
     let mut total = 0;
+    let mut found: Vec<(&WPart, Hits, String)> = Vec::new();
     for p in parts {
-        let h = replace_part(ctx, &p.name, find, with, true)?;
+        let (h, text) = replace_part(ctx, &p.name, find, with)?;
         total += h.iter().map(|x| x.1).sum::<usize>();
+        if let Some(t) = text {
+            found.push((p, h, t));
+        }
     }
     if total == 0 {
         return Err(invalid(format!(
@@ -631,12 +637,10 @@ fn replace(
         }
     }
     let mut where_: Vec<String> = Vec::new();
-    for p in parts {
-        let h = replace_part(ctx, &p.name, find, with, false)?;
-        if !h.is_empty() {
-            let nums: Vec<usize> = h.iter().map(|x| x.0 + 1).collect();
-            where_.push(places(p.label, &nums));
-        }
+    for (p, h, text) in found {
+        let nums: Vec<usize> = h.iter().map(|x| x.0 + 1).collect();
+        where_.push(places(p.label, &nums));
+        ctx.put(&p.name, text)?;
     }
     ctx.applied.push(Applied {
         edit: n,
