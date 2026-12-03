@@ -2,12 +2,14 @@
 
 mod batch;
 mod diff;
+mod edit;
 mod fill;
 mod hint;
 mod index;
 mod index_ext;
 mod mcp;
 mod mcp_diff;
+mod mcp_edit;
 mod mcp_fill;
 mod mcp_formula;
 mod mcp_write;
@@ -71,7 +73,7 @@ const CREDIT: &str = concat!(
     "FETLAR_THREADS=N limits the threads used (1: one file and one sheet at a time).\n\n",
     "Fetlar ",
     env!("CARGO_PKG_VERSION"),
-    " by Shaik Jaleel · Apache-2.0 · https://fetlar.dev\n\nWrite a CSV, Excel or Word file: `fetlar write INPUT.json -o OUT.csv` (see `fetlar write --help`; `fetlar write --format docx` prints the input format). Fill a Word or Excel template: `fetlar fill TEMPLATE.docx DATA.json -o OUT.docx` (see `fetlar fill --help`). To read a file named `write`, use `fetlar -- write`.\n\nUpdate Fetlar: `fetlar update` (see `fetlar update --help`; Fetlar never checks for updates by itself).\n\nSearch your files offline: `fetlar index add FOLDER`, then `fetlar search WORDS` (see `fetlar index --help`).\n\nFor AI agents: `fetlar mcp` runs an MCP server (tools: read_office_file, describe_office_file, write_office_file, describe_write_format, fill_office_template, search_office_files, index_status, index_add_folder, compare_office_files)."
+    " by Shaik Jaleel · Apache-2.0 · https://fetlar.dev\n\nWrite a CSV, Excel or Word file: `fetlar write INPUT.json -o OUT.csv` (see `fetlar write --help`; `fetlar write --format docx` prints the input format). Fill a Word or Excel template: `fetlar fill TEMPLATE.docx DATA.json -o OUT.docx` (see `fetlar fill --help`). Edit a file in place: `fetlar edit FILE --replace OLD NEW -o OUT` (see `fetlar edit --help`). To read a file named `write`, use `fetlar -- write`.\n\nUpdate Fetlar: `fetlar update` (see `fetlar update --help`; Fetlar never checks for updates by itself).\n\nSearch your files offline: `fetlar index add FOLDER`, then `fetlar search WORDS` (see `fetlar index --help`).\n\nFor AI agents: `fetlar mcp` runs an MCP server (tools: read_office_file, describe_office_file, write_office_file, describe_write_format, fill_office_template, edit_office_file, search_office_files, index_status, index_add_folder, compare_office_files)."
 );
 
 /// `--version` (long form); `-V` stays the short `fetlar <version>` for scripts.
@@ -209,6 +211,14 @@ fn main() -> ExitCode {
         {
             Mode::Diff(std::env::args_os().skip(2).collect())
         }
+        // `fetlar edit FILE --replace OLD NEW -o OUT` changes a Word, Excel or PowerPoint file in place. A file
+        // named `edit` in the current folder is still read unless the arguments look like an edit call.
+        Some("edit")
+            if !std::path::Path::new("edit").is_file()
+                || edit::is_edit_call(&std::env::args_os().skip(2).collect::<Vec<_>>()) =>
+        {
+            Mode::Edit(std::env::args_os().skip(2).collect())
+        }
         // `fetlar update` replaces this program with a newer version (the only command that uses the network).
         // A file named `update` in the current folder is still read unless an update flag is given.
         Some("update")
@@ -263,6 +273,7 @@ fn main() -> ExitCode {
             Mode::Write(args) => write::run(args),
             Mode::Fill(args) => fill::run(args),
             Mode::Diff(args) => diff::run(args),
+            Mode::Edit(args) => edit::run(args),
             Mode::Update(args) => update::run(args),
             Mode::Index(args) => index::run_index(args),
             Mode::Search(args) => index::run_search(args),
@@ -318,6 +329,7 @@ enum Mode {
     Write(Vec<std::ffi::OsString>),
     Fill(Vec<std::ffi::OsString>),
     Diff(Vec<std::ffi::OsString>),
+    Edit(Vec<std::ffi::OsString>),
     Update(Vec<std::ffi::OsString>),
     Index(Vec<std::ffi::OsString>),
     Search(Vec<std::ffi::OsString>),

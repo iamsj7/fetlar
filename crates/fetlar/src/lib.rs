@@ -15,6 +15,7 @@ mod chart;
 mod diagram;
 pub mod diff;
 mod docx;
+pub mod edit;
 mod error;
 mod html;
 mod images;

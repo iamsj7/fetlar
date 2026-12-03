@@ -1840,7 +1840,7 @@ fn write_notes(np: &NotesPart, part: &str, data: &Value, run: &mut Run<'_>) -> R
 }
 
 /// The largest number in an `id="N"` attribute.
-pub(super) fn max_numeric_id(b: &[u8]) -> u32 {
+pub(crate) fn max_numeric_id(b: &[u8]) -> u32 {
     let mut max = 0u32;
     let mut i = 0;
     while i + 4 < b.len() {

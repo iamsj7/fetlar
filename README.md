@@ -466,6 +466,27 @@ about 10 ms and 6 MB; 1,000 letters take 0.10 s on all cores and 0.13 s on one t
 0.75 s). See `tools/writer-check/RESULTS.md` for the table, the correctness probes against docxtpl and
 docxtemplater, and how to read them.
 
+## Editing files in place
+
+Change one thing in a real document, a date in a contract, a figure in a budget, a word on a slide, without breaking the rest. Fetlar patches the file where the edit is: every other part of the file is copied byte for byte, and inside a changed part only the changed paragraph, row or cell is written again. It works offline and takes milliseconds.
+
+```sh
+fetlar edit contract.docx --replace "30 days" "45 days" -o contract-v2.docx
+fetlar edit budget.xlsx --set "Budget!C14=125000" --set "B3==SUM(B1:B2)" --in-place
+fetlar edit deck.pptx --replace 2025 2026 --slide 4 -o deck-2026.pptx
+fetlar edit letter.docx --edits changes.json --author "Sara" -o letter-v2.docx
+```
+
+- **Word** (`.docx`, `.docm`): replace text (formatting kept, also when the text is split over runs), insert a paragraph or a table row after some text (`--insert-after`, `--insert-row-after`), delete a paragraph, add a comment, accept or reject all tracked changes. Every text edit is a **tracked change** with an author and a date, so a person reviews it in Word; `--no-track` makes plain edits.
+- **Excel** (`.xlsx`, `.xlsm`): set a cell's value or formula. Its style and number format stay; Excel recalculates when it opens the file. A cell in an array formula is refused; a cell in a shared formula is handled (the others keep their own formulas).
+- **PowerPoint** (`.pptx`, `.pptm`): replace text in slides, tables and speaker notes (`--slide N`, `--notes`). PowerPoint has no tracked changes, so the edit is direct, and the report says so.
+
+Matching is exact and case-sensitive on the text people see (deleted text, field codes and hidden text are not matched). It may cross runs of different formatting and never crosses a paragraph. `--expect N` fails unless there are exactly N matches.
+
+The edits are all-or-nothing. If one cannot be applied (no match, a text in two paragraphs, a wrong `--expect`), nothing is written and the exit code is 65. A digitally signed file is refused unless `--force` (its signature will no longer be valid). The output is written to a temporary file and renamed, so a failed edit never leaves a partial file. `--dry-run` says what would change and writes nothing.
+
+The report lists what each edit did, then what `fetlar diff` finds between the old and the new file (Word and Excel). `-f json` gives it as JSON. From an AI agent, the MCP tool `edit_office_file` does the same, inside the folders the server may write to, with Word edits as tracked changes by "AI (Fetlar)" unless told otherwise. In Rust: `fetlar::edit::edit`.
+
 ## Use with AI agents
 
 Agents such as Claude Code, Codex and Cursor cannot read Office files on their own. Fetlar gives them two ways.
