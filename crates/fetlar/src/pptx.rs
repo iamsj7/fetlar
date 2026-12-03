@@ -1,7 +1,7 @@
 //! PowerPoint (PPTX): visible slides; shapes in reading order by position; titles, bullets, tables, charts,
 //! SmartArt, speaker notes, and text drawn on the slide layout or master (once per document).
 
-use crate::chart::{chart, smartart};
+use crate::chart::{chart, smartart_blocks};
 use crate::error::{too_large, Result};
 use crate::images::Images;
 use crate::lists::fmt_num;
@@ -57,6 +57,8 @@ fn apply(chain: &[Xf], x: f64, y: f64) -> (f64, f64) {
 }
 
 struct Item {
+    /// The shape's XML node, for diagrams to claim it (not the file's id: that can repeat).
+    key: usize,
     y: f64,
     x: f64,
     title: bool,
@@ -76,6 +78,7 @@ pub struct Pptx<'p> {
     slide_numbers: bool,
     hidden: bool,
     marks: bool,
+    diagrams: crate::DiagramMode,
 }
 
 impl<'p> Pptx<'p> {
@@ -95,6 +98,7 @@ impl<'p> Pptx<'p> {
             slide_numbers: opts.slide_numbers,
             hidden: opts.hidden,
             marks: opts.marks,
+            diagrams: opts.diagrams,
         }
     }
 
@@ -326,9 +330,12 @@ impl<'p> Pptx<'p> {
                 .collect();
         }
         if let Some(ri) = child(gd, DGM, "relIds") {
+            let layout = attr(ri, R, "lo")
+                .and_then(|rid| rels.get(rid))
+                .map(|rel| rel.target.as_str());
             return attr(ri, R, "dm")
                 .and_then(|rid| rels.get(rid))
-                .and_then(|rel| smartart(self.pkg, &rel.target).ok())
+                .and_then(|rel| smartart_blocks(self.pkg, &rel.target, layout, self.diagrams).ok())
                 .unwrap_or_default();
         }
         Vec::new()
@@ -456,12 +463,69 @@ impl<'p> Pptx<'p> {
             };
             if !blocks.is_empty() {
                 items.push(Item {
+                    key: sh.id().get_usize(),
                     y,
                     x,
                     title: matches!(ph_type.as_deref(), Some("title" | "ctrTitle")),
                     blocks,
                 });
             }
+        }
+    }
+
+    /// Read the slide's connector diagrams: the shapes they take leave `items`, and each diagram becomes
+    /// an item where its first node would have been read.
+    fn diagrams_on(&self, tree: Node, slide_w: f64, slide_h: f64, items: &mut Vec<Item>) {
+        use crate::diagram::{pptx as collect, render, resolve};
+        let page = crate::diagram::geom::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: slide_w,
+            h: slide_h,
+        };
+        let (shapes, lines) = collect::collect(tree, page, &|| self.pkg.over_time());
+        if lines.is_empty() {
+            return;
+        }
+        let rtl_slide = rtl_text_of(
+            items
+                .iter()
+                .flat_map(|it| it.blocks.iter().map(|b| b.text.as_str())),
+        );
+        let built = resolve::build(&shapes, &lines, page, self.diagrams, rtl_slide);
+        if built.is_empty() {
+            return;
+        }
+        let slide_title = items
+            .iter()
+            .find(|it| it.title)
+            .and_then(|it| it.blocks.first())
+            .map(|b| b.text.clone())
+            .filter(|t| has_text(t));
+        let taken: HashSet<usize> = built
+            .iter()
+            .flat_map(|b| b.consumed.iter().copied())
+            .collect();
+        items.retain(|it| !taken.contains(&it.key));
+        let single = built.len() == 1;
+        for b in &built {
+            let (y, x) = shapes
+                .iter()
+                .find(|s| s.order == b.first_order)
+                .map_or((0.0, 0.0), |s| (s.bbox.y, s.bbox.x));
+            let rtl = b.diagram.nodes.iter().filter(|n| n.rtl).count() * 2 > b.diagram.nodes.len();
+            let text = render::lines(&b.diagram, rtl).join("\n");
+            let mut block = Block::diagram(text, rtl, b.diagram.clone());
+            if single {
+                block.title = slide_title.clone();
+            }
+            items.push(Item {
+                key: usize::MAX,
+                y,
+                x,
+                title: false,
+                blocks: vec![block],
+            });
         }
     }
 
@@ -538,6 +602,9 @@ impl<'p> Pptx<'p> {
         let slide_h = child(root, P, "sldSz")
             .map(|s| int_or(s.attribute("cy"), 6858000))
             .unwrap_or(6858000) as f64;
+        let slide_w = child(root, P, "sldSz")
+            .map(|s| int_or(s.attribute("cx"), 12192000))
+            .unwrap_or(12192000) as f64;
         let first_number = int_or(root.attribute("firstSlideNum"), 1);
         let slides: Vec<String> = child(root, P, "sldIdLst")
             .map(|ids| {
@@ -585,6 +652,9 @@ impl<'p> Pptx<'p> {
                     &mut items,
                     0,
                 );
+                if self.diagrams != crate::DiagramMode::Off {
+                    self.diagrams_on(tree, slide_w, slide_h, &mut items);
+                }
             }
             // Reading order: title first; then rows (shapes whose tops are close), each row left to right
             // (right to left on a right-to-left slide).

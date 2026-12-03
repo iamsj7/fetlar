@@ -372,6 +372,10 @@ pub(crate) fn markdown_into(
                     out.push_str("**\n\n");
                 }
                 table_md_into(out, b, norm, md_tables);
+                for l in timeline_lines(b, &|t| esc(&one_line(&apply(norm, t)))) {
+                    out.push_str("\n\n");
+                    out.push_str(&l);
+                }
                 prev_list = is_list;
                 continue;
             }
@@ -395,6 +399,14 @@ pub(crate) fn markdown_into(
                     _ => String::new(),
                 }
             }
+            // From the graph, not from `b.text`: the file's words are escaped, the symbols stay literal.
+            Kind::Diagram => match &b.diagram {
+                Some(d) => crate::diagram::render::lines_with(d, b.rtl, &|t| {
+                    esc(&one_line(&apply(norm, t)))
+                })
+                .join("\n"),
+                None => inline_md(b, norm),
+            },
             Kind::Note => inline_md(b, norm)
                 .split('\n')
                 .map(|l| format!("> {l}"))
@@ -444,6 +456,28 @@ pub(crate) fn with_formulas(blocks: &[Block], on: bool) -> std::borrow::Cow<'_, 
     )
 }
 
+/// A Gantt chart's tasks as `n. Task: start – end` lines (empty for any other block).
+fn timeline_lines(b: &Block, f: &dyn Fn(&str) -> String) -> Vec<String> {
+    b.chart
+        .as_deref()
+        .map(|c| {
+            c.timeline
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    format!(
+                        "{}. {}: {} \u{2013} {}",
+                        i + 1,
+                        f(&t.task),
+                        f(&t.start),
+                        f(&t.end)
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Plain text for a page's blocks (tables: one line per row, cells separated by tabs).
 pub fn text(
     blocks: &[Block],
@@ -490,6 +524,10 @@ pub(crate) fn text_into(
                         out.push(if ch == '\n' { ' ' } else { ch });
                     }
                 }
+            }
+            for l in timeline_lines(b, &|t| one_line(&apply(norm, t))) {
+                line(out);
+                out.push_str(&l);
             }
             continue;
         }

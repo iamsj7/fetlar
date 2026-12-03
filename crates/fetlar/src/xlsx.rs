@@ -68,6 +68,8 @@ pub struct Xlsx<'p> {
     /// dropdown lists that point to another sheet (`--marks`).
     sheet_parts: Vec<(String, String)>,
     defined: HashMap<String, String>,
+    /// Read connector diagrams in sheet drawings (`Options::diagrams`).
+    diagrams: crate::DiagramMode,
 }
 
 /// The displayed values of a sheet's non-empty cells by (row, column), 0-based.
@@ -452,7 +454,14 @@ impl<'p> Xlsx<'p> {
             people: HashMap::new(),
             sheet_parts: Vec::new(),
             defined: HashMap::new(),
+            diagrams: crate::DiagramMode::Off,
         })
+    }
+
+    /// Read connector diagrams in sheet drawings too (`Options::diagrams`).
+    pub fn with_diagrams(mut self, mode: crate::DiagramMode) -> Xlsx<'p> {
+        self.diagrams = mode;
+        self
     }
 
     /// Read formatting and annotations too (`Options::marks`).
@@ -1575,7 +1584,28 @@ impl<'p> Xlsx<'p> {
                 // Text boxes and shapes drawn over the sheet.
                 let dsrc = self.pkg.text(&drawing)?;
                 let ddoc = parse_xml(&dsrc)?;
+                // Connector diagrams: the shapes they take are not read again as text boxes.
+                let mut taken: std::collections::HashSet<usize> = std::collections::HashSet::new();
+                if self.diagrams != crate::DiagramMode::Off {
+                    let (shapes, lines) =
+                        crate::diagram::xlsx::collect(ddoc.root_element(), &|| {
+                            self.pkg.over_time()
+                        });
+                    let page = crate::diagram::docx::page_of(&shapes);
+                    for b in
+                        crate::diagram::resolve::build(&shapes, &lines, page, self.diagrams, rtl)
+                    {
+                        let r = b.diagram.nodes.iter().filter(|n| n.rtl).count() * 2
+                            > b.diagram.nodes.len();
+                        let text = crate::diagram::render::lines(&b.diagram, r).join("\n");
+                        blocks.push(Block::diagram(text, r, b.diagram));
+                        taken.extend(b.consumed);
+                    }
+                }
                 for sp in iter(ddoc.root(), XDR, "sp") {
+                    if taken.contains(&sp.id().get_usize()) {
+                        continue;
+                    }
                     if let Some(tb) = child(sp, XDR, "txBody") {
                         for para in iter(tb, A, "p") {
                             let t = join_text(para, A, "t");

@@ -681,3 +681,19 @@ fn mcp_index_add_folder_runs_under_the_memory_cap() {
     let (err, text) = m.tool("index_add_folder", json!({"path": work.to_str().unwrap()}));
     assert!(err && text.contains("memory"), "{text}");
 }
+
+#[test]
+fn search_finds_diagram_node_text() {
+    let e = Env::new();
+    std::fs::write(e.docs().join("invoice.pptx"), common::invoice_pptx()).unwrap();
+    e.ok(&["index", "add", e.docs().to_str().unwrap(), "--name", "work"]);
+    let v = e.search_json("CFO approves");
+    assert_eq!(file_names(&v), ["invoice.pptx"]);
+    assert!(
+        v["files"][0]["hits"][0]["location"]
+            .as_str()
+            .unwrap()
+            .starts_with("Slide 1"),
+        "{v}"
+    );
+}

@@ -1,6 +1,6 @@
 //! Word (DOCX): body in document order, real list numbering, headings, tables, notes, headers and footers.
 
-use crate::chart::{chart, smartart};
+use crate::chart::{chart, smartart_blocks};
 use crate::error::{invalid, Result};
 use crate::html::html_blocks;
 use crate::images::Images;
@@ -15,7 +15,7 @@ use crate::util::{has_text, int_or, rtl_text, safe_url, strip};
 use crate::xml::{
     attr, child, children, is, iter, iter_outside, join_text, kids, math_text, on, text, Node,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Runs smaller than 2 pt are invisible in practice (a hidden-text trick); skipped.
@@ -134,6 +134,7 @@ pub struct Docx<'p> {
     marks: bool,
     /// A header part is being read (its watermarks are annotations with `--marks`, not text).
     in_header: bool,
+    diagrams: crate::DiagramMode,
     /// Comment ids in the order they are met, with their labels ("c1").
     comment_ids: Vec<String>,
     /// Position of each comment id in `comment_ids`.
@@ -278,6 +279,7 @@ impl<'p> Docx<'p> {
             hidden,
             marks,
             in_header: false,
+            diagrams: crate::DiagramMode::Off,
             comment_ids: Vec::new(),
             comment_index: HashMap::new(),
             mark_total: 0,
@@ -287,6 +289,12 @@ impl<'p> Docx<'p> {
         d.load_styles()?;
         d.load_numbering()?;
         Ok(d)
+    }
+
+    /// Read connector diagrams too (`Options::diagrams`).
+    pub fn with_diagrams(mut self, mode: crate::DiagramMode) -> Docx<'p> {
+        self.diagrams = mode;
+        self
     }
 
     // ---- styles / numbering ----
@@ -903,9 +911,57 @@ impl<'p> Docx<'p> {
     /// Text boxes, charts, SmartArt and pictures inside a drawing, as extra blocks after the paragraph.
     fn drawing(&mut self, el: Node, extras: &mut Vec<Block>) {
         let stop = (W, "txbxContent");
+        // Connector diagrams (groups and canvases of shapes): the diagram takes its shapes' text. Node text is
+        // read with the document's own rules (hidden text stays hidden), once per text box.
+        let mut taken: HashSet<usize> = HashSet::new();
+        let mut cached: HashMap<usize, Vec<Block>> = HashMap::new();
+        if self.diagrams != crate::DiagramMode::Off {
+            let (mut shapes, lines, bodies) =
+                crate::diagram::docx::collect(el, &|| self.pkg.over_time());
+            if !lines.is_empty() {
+                for (i, tx) in bodies {
+                    let blocks = self.blocks(tx);
+                    let text = blocks
+                        .iter()
+                        .map(|b| b.text.as_str())
+                        .filter(|t| crate::util::has_text(t))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if let Some(sh) = shapes.get_mut(i) {
+                        sh.rtl = rtl_text(&text);
+                        sh.text = text;
+                    }
+                    cached.insert(tx.id().get_usize(), blocks);
+                }
+                crate::diagram::docx::finish(&mut shapes);
+                let page = crate::diagram::docx::page_of(&shapes);
+                let built =
+                    crate::diagram::resolve::build(&shapes, &lines, page, self.diagrams, false);
+                for b in built {
+                    let rtl = b.diagram.nodes.iter().filter(|n| n.rtl).count() * 2
+                        > b.diagram.nodes.len();
+                    let text = crate::diagram::render::lines(&b.diagram, rtl).join("\n");
+                    extras.push(Block::diagram(text, rtl, b.diagram));
+                    taken.extend(b.consumed);
+                }
+            }
+        }
+        // A text box belongs to its `wps:wsp`: skipped only when the diagram took that shape.
+        let owner_key = |tx: Node| {
+            tx.ancestors()
+                .find(|a| crate::diagram::docx::is_wsp(*a))
+                .map(|a| a.id().get_usize())
+        };
         for txbx in iter_outside(el, W, "txbxContent", stop) {
             // A WordArt watermark in a header is reported as a watermark (`--marks`), not as text.
             if self.marks && self.in_header && txbx.ancestors().any(is_watermark_shape) {
+                continue;
+            }
+            if owner_key(txbx).is_some_and(|k| taken.contains(&k)) {
+                continue;
+            }
+            if let Some(b) = cached.remove(&txbx.id().get_usize()) {
+                extras.extend(b);
                 continue;
             }
             let b = self.blocks(txbx);
@@ -922,7 +978,10 @@ impl<'p> Docx<'p> {
             }
             if let Some(ri) = child(gd, DGM, "relIds") {
                 if let Some(rel) = attr(ri, R, "dm").and_then(|rid| self.rels.get(rid)) {
-                    if let Ok(b) = smartart(self.pkg, &rel.target) {
+                    let layout = attr(ri, R, "lo")
+                        .and_then(|rid| self.rels.get(rid))
+                        .map(|r| r.target.as_str());
+                    if let Ok(b) = smartart_blocks(self.pkg, &rel.target, layout, self.diagrams) {
                         extras.extend(b);
                     }
                 }

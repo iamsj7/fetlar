@@ -12,6 +12,7 @@
 
 pub mod cells;
 mod chart;
+mod diagram;
 pub mod diff;
 mod docx;
 mod error;
@@ -40,8 +41,9 @@ pub use error::{Error, Result};
 pub use input::InputFormat;
 pub use marks::{color_label, color_name};
 pub use model::{
-    Block, CellMark, Change, ChangeKind, Comment, DocKind, Document, Extra, Kind, Page, Span,
-    TextMark,
+    Block, CellMark, Change, ChangeKind, ChartInfo, Comment, DEdge, DNode, Diagram, DiagramKind,
+    DiagramMode, DiagramSource, DocKind, Document, Extra, Found, GanttTask, Kind, Lane, Page, Role,
+    Span, TextMark,
 };
 pub use normalize::Normalize;
 pub use render::MdTables;
@@ -110,6 +112,8 @@ pub struct Options {
     /// Excel: keep each formula (as the formula bar shows it) next to its cached value, in
     /// [`Block::formulas`](model::Block). Off by default: the output is then exactly what it was before.
     pub formulas: bool,
+    /// Read flowcharts, connector diagrams and SmartArt as steps and links (default `On`).
+    pub diagrams: DiagramMode,
 }
 
 impl Default for Options {
@@ -125,6 +129,7 @@ impl Default for Options {
             parallel: true,
             marks: false,
             formulas: false,
+            diagrams: DiagramMode::On,
         }
     }
 }
@@ -136,6 +141,12 @@ pub struct RenderOptions {
     pub md_tables: MdTables,
     /// Show each Excel formula after the cell's value (`3 ⟨=SUM(A1:B1)⟩`); needs `Options::formulas`.
     pub formulas: bool,
+}
+
+/// The text form of a diagram: numbered steps with `→ n` links (`◇` decisions, `≈` links found by position,
+/// `—` undirected links), or a nested list for a hierarchy. Node ids are taken to be in reading order.
+pub fn diagram_lines(d: &Diagram, rtl: bool) -> Vec<String> {
+    diagram::render::lines(d, rtl)
 }
 
 /// Read an Office, CSV/TSV or HTML file from disk. The extension helps to tell text formats apart.
@@ -201,7 +212,9 @@ fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
     let (kind, pages) = match (tn.namespace().unwrap_or(""), tn.name()) {
         (W, "document") => (
             DocKind::Docx,
-            docx::Docx::new(&pkg, &main, &mut images, opts.hidden, opts.marks)?.pages(&doc)?,
+            docx::Docx::new(&pkg, &main, &mut images, opts.hidden, opts.marks)?
+                .with_diagrams(opts.diagrams)
+                .pages(&doc)?,
         ),
         (P, "presentation") => (
             DocKind::Pptx,
@@ -211,6 +224,7 @@ fn read_office(data: Vec<u8>, opts: &Options) -> Result<Document> {
             let (pages, w) = xlsx::Xlsx::new(&pkg, &main, opts.parallel, opts.hidden)?
                 .with_marks(opts.marks)
                 .with_formulas(opts.formulas)
+                .with_diagrams(opts.diagrams)
                 .pages(&doc)?;
             warnings = w;
             (DocKind::Xlsx, pages)

@@ -776,6 +776,16 @@ impl Format {
     }
 }
 
+/// Whether a format code shows dates or times (any of its sections does).
+pub fn is_date_format(code: &str) -> bool {
+    if code.is_empty() || code.chars().count() > MAX_CODE_CHARS {
+        return false;
+    }
+    split_sections(code)
+        .iter()
+        .any(|raw| is_date(&strip_brackets(raw).text))
+}
+
 /// The number as Excel displays it with this format code (common formats; General otherwise).
 pub fn format_number(v: f64, code: &str, date1904: bool) -> String {
     if code.is_empty() || code == "General" || code.chars().count() > MAX_CODE_CHARS {

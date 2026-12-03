@@ -14,6 +14,8 @@ pub enum Kind {
     ListItem,
     Table,
     Chart,
+    /// A flowchart, connector diagram or SmartArt read as steps and links (see [`Diagram`]).
+    Diagram,
     Image,
     Note,
     Footnote,
@@ -29,6 +31,7 @@ impl Kind {
             Kind::ListItem => "list_item",
             Kind::Table => "table",
             Kind::Chart => "chart",
+            Kind::Diagram => "diagram",
             Kind::Image => "image",
             Kind::Note => "note",
             Kind::Footnote => "footnote",
@@ -92,6 +95,10 @@ pub struct Block {
     pub extra: Option<Box<Extra>>,
     /// Excel formulas of table cells as the formula bar shows them (only with `Options::formulas`).
     pub formulas: Vec<CellFormula>,
+    /// A diagram block's graph (kind `Diagram`).
+    pub diagram: Option<Box<Diagram>>,
+    /// A chart block's type, axes and timeline, when known.
+    pub chart: Option<Box<ChartInfo>>,
 }
 
 /// The formula of a table cell. Rows and columns are 0-based, in the block's `rows`.
@@ -226,6 +233,122 @@ pub enum Extra {
     },
 }
 
+// ---- Diagrams and chart details (wave 0.6.1) ----
+
+/// What the diagram reader does (library option `Options::diagrams`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DiagramMode {
+    /// Leave diagrams as scattered text, exactly as before 0.6.1.
+    Off,
+    /// Read diagrams: links the file states, links that touch, and links found by position when sure.
+    #[default]
+    On,
+    /// Only links the file states or that touch.
+    Strict,
+    /// Also links found by position even when unsure.
+    All,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagramKind {
+    Flow,
+    Hierarchy,
+    Cycle,
+    Timeline,
+    Network,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagramSource {
+    Shapes,
+    SmartArt,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Process,
+    Decision,
+    Terminator,
+    Data,
+    Document,
+    Other,
+}
+
+/// How the end of a link was resolved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Found {
+    /// The file names the shape (exact).
+    Glued,
+    /// The end lies on or inside the shape.
+    Touching,
+    /// The nearest shape, found by position.
+    Near,
+    /// SmartArt data model.
+    Structure,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DNode {
+    pub id: u32,
+    pub text: String,
+    pub role: Role,
+    pub lane: Option<u32>,
+    pub parent: Option<u32>,
+    pub rtl: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DEdge {
+    pub from: u32,
+    pub to: u32,
+    pub directed: bool,
+    pub label: Option<String>,
+    pub found: Found,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Lane {
+    pub id: u32,
+    pub title: String,
+    pub vertical: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Diagram {
+    pub kind: DiagramKind,
+    pub source: DiagramSource,
+    pub nodes: Vec<DNode>,
+    pub edges: Vec<DEdge>,
+    pub lanes: Vec<Lane>,
+    /// Lines not attached to any node (counted, never guessed).
+    pub unresolved: usize,
+}
+
+/// What a chart is: its type, stacking, axis titles, invisible helper series and Gantt tasks.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ChartInfo {
+    /// "bar", "column", "line", "pie", "area", "scatter", "doughnut", "radar" or "combo".
+    pub chart_type: String,
+    pub stacked: bool,
+    pub axes: Vec<String>,
+    /// Indices of series with no fill and no line.
+    pub helper_series: Vec<usize>,
+    pub timeline: Vec<GanttTask>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GanttTask {
+    pub task: String,
+    pub start: String,
+    pub end: String,
+    pub duration: String,
+}
+
 impl Block {
     fn empty(kind: Kind) -> Block {
         Block {
@@ -248,7 +371,22 @@ impl Block {
             alt: None,
             extra: None,
             formulas: Vec::new(),
+            diagram: None,
+            chart: None,
         }
+    }
+
+    /// A diagram block: its readable `text` (steps and links) and the graph.
+    pub fn diagram(text: impl Into<String>, rtl: bool, diagram: Diagram) -> Block {
+        let mut b = Block::text(Kind::Diagram, text, Some(rtl));
+        b.diagram = Some(Box::new(diagram));
+        b
+    }
+
+    /// Attach chart details to a chart block.
+    pub fn with_chart(mut self, info: ChartInfo) -> Block {
+        self.chart = Some(Box::new(info));
+        self
     }
 
     /// A block that carries an annotation (comment, validation, formatting rule) with its readable text.
@@ -718,6 +856,12 @@ impl Serialize for Block {
         }
         if !self.formulas.is_empty() {
             m.serialize_entry("formulas", &self.formulas)?;
+        }
+        if let Some(d) = &self.diagram {
+            m.serialize_entry("diagram", d)?;
+        }
+        if let Some(c) = &self.chart {
+            m.serialize_entry("chart", c)?;
         }
         m.end()
     }
