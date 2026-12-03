@@ -14,7 +14,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 /// Longest formula Excel accepts, in characters.
-const MAX_FORMULA_CHARS: usize = 8192;
+pub(super) const MAX_FORMULA_CHARS: usize = 8192;
 
 /// Whether a sheet is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

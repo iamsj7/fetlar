@@ -235,3 +235,71 @@ fn default_unchanged() {
     let with = md(&read(&sum_row(), &with_formulas()));
     assert_eq!(plain, with);
 }
+
+#[test]
+fn shared_formula_over_huge_range_is_capped() {
+    // A long master shared by many cells: the expanded copies would be far bigger than the file.
+    let master = format!("SUM({})", "A1,".repeat(1400));
+    let rows: Vec<String> = (1..=300)
+        .map(|i| {
+            let c = if i == 1 {
+                f(
+                    "C1",
+                    "",
+                    r#" t="shared" ref="C1:C1048576" si="0""#,
+                    &master,
+                    "1",
+                )
+            } else {
+                format!(r#"<c r="C{i}"><f t="shared" si="0"/><v>1</v></c>"#)
+            };
+            row(
+                i,
+                &[num(&format!("A{i}"), "1"), num(&format!("B{i}"), "2"), c],
+            )
+        })
+        .collect();
+    let mut opts = with_formulas();
+    opts.limits.max_formula_mb = 1;
+    let d = read(&rows, &opts);
+    let n = table(&d)["formulas"].as_array().map_or(0, Vec::len);
+    assert!(n > 0 && n < 300, "{n}");
+    assert!(
+        d.warnings.iter().any(|w| w.contains("formulas")),
+        "{:?}",
+        d.warnings
+    );
+    // The same file under the default limit keeps every formula.
+    let all = read(&rows, &with_formulas());
+    assert_eq!(table(&all)["formulas"].as_array().unwrap().len(), 300);
+}
+
+#[test]
+fn a_formula_longer_than_excel_allows_is_left_out() {
+    let long = format!("SUM({})", "A1,".repeat(3000));
+    let rows = vec![row(
+        1,
+        &[num("A1", "1"), num("B1", "2"), f("C1", "", "", &long, "2")],
+    )];
+    let d = read(&rows, &with_formulas());
+    assert!(table(&d).get("formulas").is_none());
+    assert!(d.warnings.iter().any(|w| w.contains("formulas")));
+}
+
+#[test]
+fn formula_only_cells_count_against_budget() {
+    // Cells with a formula and no cached value used to bypass the cell limit.
+    let mut cells = vec![num("A1", "1"), num("B1", "2")];
+    for i in 1..=50 {
+        cells.push(format!(r#"<c r="C{i}"><f>A1+{i}</f></c>"#));
+    }
+    let rows = vec![row(1, &cells)];
+    let mut opts = with_formulas();
+    opts.limits.max_cells = 10;
+    let d = read(&rows, &opts);
+    assert!(
+        d.warnings.iter().any(|w| w.contains("non-empty cells")),
+        "{:?}",
+        d.warnings
+    );
+}

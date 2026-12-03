@@ -16,7 +16,7 @@ use quick_xml::reader::NsReader;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
 
 /// Workbooks whose sheets (and drawings) expand to at least this much are read a sheet per thread.
@@ -30,7 +30,7 @@ mod grid;
 mod marks;
 #[cfg(test)]
 pub(crate) use grid::Formula;
-use grid::{to_a1, to_relative};
+use grid::{to_a1, to_relative, MAX_FORMULA_CHARS};
 pub(crate) use grid::{CellOut, GridCell, SheetGrid, SheetState};
 
 pub struct Xlsx<'p> {
@@ -50,6 +50,9 @@ pub struct Xlsx<'p> {
     marks: bool,
     /// Keep each cell's formula (`Options::formulas`).
     formulas: bool,
+    /// Formula bytes kept so far in the workbook (all sheets), and whether any formula was left out.
+    formula_bytes: AtomicU64,
+    formulas_cut: AtomicBool,
     looks: marks::Styles,
     people: HashMap<String, String>,
     /// Every sheet's name and part (hidden ones too), and the defined names (lower case): to expand the
@@ -262,38 +265,6 @@ fn sink_text(msink: &mut Option<MarkSink>, kind: El, s: &str) {
     }
 }
 
-/// The formulas as the formula bar shows them, by cell: shared formulas expanded to each cell (references
-/// shifted), array formulas in braces (dynamic arrays bare), `_xlfn.` and `_xlws.` prefixes removed.
-fn expand_formulas(raw: &[RawFormula]) -> Vec<((i64, i64), String)> {
-    let mut shared: HashMap<&str, String> = HashMap::new();
-    let mut out = Vec::with_capacity(raw.len());
-    for f in raw {
-        let (Ok(r), Ok(c)) = (u32::try_from(f.row + 1), u32::try_from(f.col + 1)) else {
-            continue;
-        };
-        let text = if f.text.is_empty() {
-            // A cell that shares the master's formula.
-            let Some(rel) = f.si.as_deref().and_then(|si| shared.get(si)) else {
-                continue;
-            };
-            to_a1(rel, r, c)
-        } else {
-            if let Some(si) = f.si.as_deref() {
-                shared.insert(si, to_relative(&f.text, r, c));
-            }
-            f.text.clone()
-        };
-        let text = strip_prefixes(text.trim_start_matches('='));
-        let text = if f.array && !f.dynamic {
-            format!("{{={text}}}")
-        } else {
-            format!("={text}")
-        };
-        out.push(((f.row, f.col), text));
-    }
-    out
-}
-
 /// The formula without the `_xlfn.` and `_xlws.` prefixes Excel stores new functions with (not inside text in
 /// quotes, nor inside a longer name).
 fn strip_prefixes(f: &str) -> String {
@@ -457,6 +428,8 @@ impl<'p> Xlsx<'p> {
             hidden,
             marks: false,
             formulas: false,
+            formula_bytes: AtomicU64::new(0),
+            formulas_cut: AtomicBool::new(false),
             looks: marks::Styles::default(),
             people: HashMap::new(),
             sheet_parts: Vec::new(),
@@ -1000,16 +973,85 @@ impl<'p> Xlsx<'p> {
         };
         let mut extra = extra;
         if !raw_formulas.is_empty() {
-            for ((r, c), text) in expand_formulas(&raw_formulas) {
-                let (Ok(ri), Ok(ci)) = (rows_idx.binary_search(&r), used.binary_search(&c)) else {
-                    continue;
-                };
-                if let Some(&orow) = out_of.get(ri) {
-                    extra.cells.entry((orow, ci)).or_default().formula = Some(text);
+            let at = |r: i64, c: i64| -> Option<(usize, usize)> {
+                let ri = rows_idx.binary_search(&r).ok()?;
+                Some((*out_of.get(ri)?, used.binary_search(&c).ok()?))
+            };
+            for (pos, text) in self.expand_formulas(&raw_formulas, &|r, c| at(r, c).is_some())? {
+                if let Some(pos) = at(pos.0, pos.1) {
+                    extra.cells.entry(pos).or_default().formula = Some(text);
                 }
             }
         }
         Ok((out, spans, rtl, cut, extra))
+    }
+
+    /// Count a formula's text against the workbook's formula limit; false (and the cut flag) when it is longer
+    /// than Excel allows or the limit is used up.
+    fn keep_formula_bytes(&self, text: &str) -> bool {
+        // Excel's longest formula is 8,192 characters; a byte is at most 4 of them.
+        if text.len() > 4 * MAX_FORMULA_CHARS || text.chars().count() > MAX_FORMULA_CHARS {
+            self.formulas_cut.store(true, Ordering::Relaxed);
+            return false;
+        }
+        let max = self.pkg.limits.max_formula_mb.saturating_mul(1024 * 1024);
+        let used = self
+            .formula_bytes
+            .fetch_add(text.len() as u64 + 1, Ordering::Relaxed);
+        if used.saturating_add(text.len() as u64) > max {
+            self.formulas_cut.store(true, Ordering::Relaxed);
+            return false;
+        }
+        true
+    }
+
+    /// The formulas as the formula bar shows them, by cell: shared formulas expanded to each cell (references
+    /// shifted), array formulas in braces (dynamic arrays bare), `_xlfn.` and `_xlws.` prefixes removed. Only
+    /// the cells `wanted` (those in the output) are expanded, and what is expanded counts against the limit.
+    fn expand_formulas(
+        &self,
+        raw: &[RawFormula],
+        wanted: &dyn Fn(i64, i64) -> bool,
+    ) -> Result<Vec<((i64, i64), String)>> {
+        let mut shared: HashMap<&str, String> = HashMap::new();
+        let mut out = Vec::new();
+        for (n, f) in raw.iter().enumerate() {
+            if n % 256 == 0 && self.pkg.over_time() {
+                return Err(timeout());
+            }
+            let (Ok(r), Ok(c)) = (u32::try_from(f.row + 1), u32::try_from(f.col + 1)) else {
+                continue;
+            };
+            if !f.text.is_empty() {
+                if let Some(si) = f.si.as_deref() {
+                    shared.insert(si, to_relative(&f.text, r, c));
+                }
+            }
+            if !wanted(f.row, f.col) {
+                continue;
+            }
+            let text = if f.text.is_empty() {
+                // A cell that shares the master's formula.
+                let Some(rel) = f.si.as_deref().and_then(|si| shared.get(si)) else {
+                    continue;
+                };
+                to_a1(rel, r, c)
+            } else {
+                f.text.clone()
+            };
+            let text = strip_prefixes(text.trim_start_matches('='));
+            let text = if f.array && !f.dynamic {
+                format!("{{={text}}}")
+            } else {
+                format!("={text}")
+            };
+            if f.text.is_empty() && !self.keep_formula_bytes(&text) {
+                // An expanded copy; the first cell's own text was counted when it was read.
+                break;
+            }
+            out.push(((f.row, f.col), text));
+        }
+        Ok(out)
     }
 
     /// The displayed values of a range on another sheet, row by row: the first 100 and how many more there are.
@@ -1201,22 +1243,29 @@ impl<'p> Xlsx<'p> {
                     });
                     return;
                 }
-                if self.formulas && cell.has_f && !hidden_cols.contains(&cc) {
-                    formulas.push(RawFormula {
-                        row: *r,
-                        col: cc,
-                        text: strip(&cell.f).to_string(),
-                        si: cell.f_si.take(),
-                        array: cell.f_array,
-                        dynamic: cell.cm,
-                    });
-                }
-                if !val.is_empty() {
+                let formula_cell = self.formulas && cell.has_f && !hidden_cols.contains(&cc);
+                if !val.is_empty() || formula_cell {
+                    // Formula-only cells count against the cell limit too.
                     if !budget.take() {
                         // Over the cell limit: the rest of the workbook is cut off (and said so).
                         *cut = true;
                         return;
                     }
+                    if formula_cell && !*cut {
+                        let text = strip(&cell.f);
+                        if self.keep_formula_bytes(text) {
+                            formulas.push(RawFormula {
+                                row: *r,
+                                col: cc,
+                                text: text.to_string(),
+                                si: cell.f_si.take(),
+                                array: cell.f_array,
+                                dynamic: cell.cm,
+                            });
+                        }
+                    }
+                }
+                if !val.is_empty() {
                     if let Some(ms) = msink.as_mut() {
                         ms.cell(&self.looks, *r, cc, cell, &val);
                     }
@@ -1302,6 +1351,12 @@ impl<'p> Xlsx<'p> {
         }
         let mut pages = Vec::new();
         let mut warnings = Vec::new();
+        if self.formulas_cut.load(Ordering::Relaxed) {
+            warnings.push(
+                "Some formulas are not shown: the formula size limit was reached or a formula is longer than 8,192 characters."
+                    .to_string(),
+            );
+        }
         let mut comments = 0usize;
         for ((name, _), ((blocks, warning), _)) in entries.into_iter().zip(outs) {
             warnings.extend(warning);

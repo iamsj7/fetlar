@@ -61,6 +61,9 @@ pub struct Limits {
     pub max_pages: u64,
     /// Word content nested deeper than this (tables in tables, text boxes) is returned as plain paragraphs.
     pub max_nesting: usize,
+    /// Excel with `Options::formulas`: the formula text kept per workbook, in MiB (shared formulas count once
+    /// per cell they are expanded to). Formulas past it are left out, with a warning.
+    pub max_formula_mb: u64,
 }
 
 impl Default for Limits {
@@ -71,6 +74,7 @@ impl Default for Limits {
             max_cells: 2_000_000,
             max_pages: 1_000,
             max_nesting: 64,
+            max_formula_mb: 64,
         }
     }
 }
