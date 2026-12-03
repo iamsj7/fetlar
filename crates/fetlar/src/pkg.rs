@@ -266,6 +266,65 @@ impl Package {
         }
     }
 
+    /// Streams a part to `f` in chunks, for an XML parser that checks the UTF-8 of every byte it reads (as
+    /// quick-xml does), without holding the expanded part in memory. `Ok(None)`: the part must be read whole
+    /// with [`Package::text`] instead, and `f`'s work is to be dropped (it must have no effects a second read
+    /// would repeat). That is the case when the part starts with a UTF-16 byte order mark, uses Strict OOXML
+    /// namespaces (which `text` maps) or when `f` fails other than by a timeout: the whole read then gives
+    /// exactly the error (or, for bytes that are not UTF-8, the Latin-1 text) that reading whole gives. Read
+    /// errors (a bad entry, a size or checksum mismatch) win, as in [`Package::read`]; for that the part is
+    /// read to its end when `f` stops early. The expanded size is bounded exactly as in [`Package::read`].
+    pub fn stream_xml<T>(
+        &self,
+        name: &str,
+        f: impl FnOnce(&mut XmlStream<'_>) -> Result<T>,
+    ) -> Result<Option<T>> {
+        self.check_time()?;
+        let real = self
+            .real_name(name)
+            .ok_or_else(|| invalid(format!("There is no item named '{name}' in the archive")))?;
+        match &self.src {
+            Source::Mem(m) => {
+                let data: &[u8] = m.get(&real).map(Vec::as_slice).unwrap_or_default();
+                self.run_stream(XmlStream::new(&real, data.len() as u64, Box::new(data)), f)
+            }
+            Source::Zip(z) => {
+                let mut z = z.clone();
+                let file = z
+                    .by_name(&real)
+                    .map_err(|e| invalid(format!("Could not read {real} ({e})")))?;
+                let size = file.size();
+                // Bounded by the declared size, which was checked against the limit when opening.
+                self.run_stream(XmlStream::new(&real, size, Box::new(file)), f)
+            }
+        }
+    }
+
+    fn run_stream<T>(
+        &self,
+        mut s: XmlStream<'_>,
+        f: impl FnOnce(&mut XmlStream<'_>) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let res = f(&mut s);
+        if matches!(res, Err(crate::Error::Timeout(_))) {
+            return res.map(Some);
+        }
+        // The rest of the part: a read error or the Strict namespace mark can still come.
+        while s.state == StreamState::Open {
+            if self.over_time() {
+                return Err(timeout());
+            }
+            s.pos = s.valid;
+            s.refill();
+        }
+        match s.state {
+            StreamState::Failed => Err(invalid(std::mem::take(&mut s.failure))),
+            StreamState::Whole => Ok(None),
+            _ if res.is_err() => Ok(None),
+            _ => res.map(Some),
+        }
+    }
+
     /// Part text with Strict OOXML namespaces mapped to transitional ones.
     pub fn text(&self, name: &str) -> Result<String> {
         let mut s = decode(self.read(name)?);
@@ -349,6 +408,168 @@ impl Package {
             .iter()
             .find(|r| r.typ == typ && !r.external)
             .map(|r| r.target.clone()))
+    }
+}
+
+/// Bytes read from a part at a time by [`XmlStream`].
+const STREAM_CHUNK: usize = 128 * 1024;
+
+/// What [`Package::text`] looks for to map Strict OOXML namespaces.
+const STRICT_MARK: &[u8] = b"http://purl.oclc.org/ooxml/";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum StreamState {
+    Open,
+    /// The part was read to its end.
+    Eof,
+    /// The part needs the whole read ([`Package::text`]).
+    Whole,
+    /// Reading failed (`failure` says how, worded as [`Package::read`] does).
+    Failed,
+}
+
+/// A part's bytes for a streaming XML parser ([`Package::stream_xml`]): inflated in chunks and counted against
+/// the declared size. A UTF-8 byte order mark is skipped, as [`Package::text`] does.
+pub struct XmlStream<'a> {
+    name: &'a str,
+    inner: Box<dyn Read + 'a>,
+    buf: Vec<u8>,
+    /// `buf[pos..valid]` is not yet consumed; `valid..filled` is the start of a byte order mark still to be
+    /// completed.
+    pos: usize,
+    valid: usize,
+    filled: usize,
+    read: u64,
+    size: u64,
+    started: bool,
+    /// The last bytes handed on, so that the Strict namespace mark is found across chunks.
+    seen: Vec<u8>,
+    state: StreamState,
+    failure: String,
+}
+
+impl<'a> XmlStream<'a> {
+    fn new(name: &'a str, size: u64, inner: Box<dyn Read + 'a>) -> XmlStream<'a> {
+        let cap = usize::try_from(size.saturating_add(4))
+            .unwrap_or(STREAM_CHUNK)
+            .clamp(16, STREAM_CHUNK);
+        XmlStream {
+            name,
+            inner,
+            buf: vec![0; cap],
+            pos: 0,
+            valid: 0,
+            filled: 0,
+            read: 0,
+            size,
+            started: false,
+            seen: Vec::with_capacity(2 * STRICT_MARK.len()),
+            state: StreamState::Open,
+            failure: String::new(),
+        }
+    }
+
+    fn fail(&mut self, why: impl std::fmt::Display) {
+        self.failure = format!("Could not read {} ({why})", self.name);
+        self.state = StreamState::Failed;
+    }
+
+    /// Reads the next chunk once everything checked so far is consumed.
+    fn refill(&mut self) {
+        self.buf.copy_within(self.valid..self.filled, 0);
+        self.filled -= self.valid;
+        self.pos = 0;
+        self.valid = 0;
+        let n = loop {
+            match self
+                .inner
+                .read(self.buf.get_mut(self.filled..).unwrap_or_default())
+            {
+                Ok(n) => break n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return self.fail(e),
+            }
+        };
+        self.read = self.read.saturating_add(n as u64);
+        if self.read > self.size {
+            return self.fail("size mismatch");
+        }
+        self.filled += n;
+        let eof = n == 0;
+        if !self.started {
+            // The byte order mark needs the first three bytes.
+            if self.filled < 3 && !eof {
+                return;
+            }
+            self.started = true;
+            let head = self.buf.get(..self.filled).unwrap_or_default();
+            if head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) {
+                self.state = StreamState::Whole;
+                return;
+            }
+            if head.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                self.buf.copy_within(3..self.filled, 0);
+                self.filled -= 3;
+            }
+        }
+        self.valid = self.filled;
+        let checked = self.buf.get(..self.valid).unwrap_or_default();
+        let head = checked.get(..STRICT_MARK.len()).unwrap_or(checked);
+        self.seen.extend_from_slice(head);
+        if memchr::memmem::find(&self.seen, STRICT_MARK).is_some()
+            || memchr::memmem::find(checked, STRICT_MARK).is_some()
+        {
+            self.state = StreamState::Whole;
+            return;
+        }
+        if checked.len() >= STRICT_MARK.len() {
+            self.seen.clear();
+            self.seen.extend_from_slice(
+                checked
+                    .get(checked.len() - STRICT_MARK.len()..)
+                    .unwrap_or_default(),
+            );
+        } else if self.seen.len() > STRICT_MARK.len() {
+            self.seen.drain(..self.seen.len() - STRICT_MARK.len());
+        }
+        if eof {
+            self.state = StreamState::Eof;
+        }
+    }
+}
+
+impl Read for XmlStream<'_> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let n = {
+            let avail = std::io::BufRead::fill_buf(self)?;
+            let n = avail.len().min(out.len());
+            if let (Some(o), Some(a)) = (out.get_mut(..n), avail.get(..n)) {
+                o.copy_from_slice(a);
+            }
+            n
+        };
+        std::io::BufRead::consume(self, n);
+        Ok(n)
+    }
+}
+
+impl std::io::BufRead for XmlStream<'_> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        while self.pos >= self.valid {
+            match self.state {
+                StreamState::Open => self.refill(),
+                StreamState::Eof => return Ok(&[]),
+                // The caller's parse ends here; `stream_xml` reports why.
+                StreamState::Whole | StreamState::Failed => {
+                    return Err(std::io::Error::other("stopped"))
+                }
+            }
+        }
+        Ok(self.buf.get(self.pos..self.valid).unwrap_or_default())
+    }
+
+    fn consume(&mut self, amt: usize) {
+        self.pos = (self.pos + amt).min(self.valid);
     }
 }
 
@@ -587,6 +808,133 @@ mod tests {
         assert!(calls <= TICKS_PER_CLOCK_READ);
         assert!(pkg.over_time() && pkg.expired());
         assert!(matches!(pkg.read("a.xml"), Err(crate::Error::Timeout(_))));
+    }
+
+    fn zip_of(parts: &[(&str, &[u8])], stored: bool) -> Vec<u8> {
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let method = if stored {
+                zip::CompressionMethod::Stored
+            } else {
+                zip::CompressionMethod::Deflated
+            };
+            let o = zip::write::SimpleFileOptions::default().compression_method(method);
+            for (name, body) in parts {
+                z.start_file(*name, o).unwrap();
+                z.write_all(body).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    /// Everything `stream_xml` hands on, or None when it asks for the whole read.
+    fn streamed(pkg: &Package, name: &str) -> Result<Option<Vec<u8>>> {
+        pkg.stream_xml(name, |r| {
+            let mut out = Vec::new();
+            r.read_to_end(&mut out)
+                .map_err(|e| invalid(format!("io {e}")))?;
+            Ok(out)
+        })
+    }
+
+    #[test]
+    fn stream_hands_on_the_part_as_text_reads_it() {
+        let big: Vec<u8> = (0..400_000u32)
+            .map(|i| b"<row/>\n"[(i % 7) as usize])
+            .collect();
+        let bom: Vec<u8> = [&[0xEF, 0xBB, 0xBF][..], b"<a>\xC3\xA9</a>"].concat();
+        for stored in [false, true] {
+            let data = zip_of(
+                &[("big.xml", &big), ("bom.xml", &bom), ("e.xml", b"")],
+                stored,
+            );
+            let pkg = Package::open(data, Limits::default(), None).unwrap();
+            for name in ["big.xml", "bom.xml", "e.xml"] {
+                let got = streamed(&pkg, name).unwrap().expect("streamed");
+                assert_eq!(got, pkg.text(name).unwrap().into_bytes(), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn stream_asks_for_the_whole_read_when_text_would_change_the_bytes() {
+        let utf16: Vec<u8> = [
+            &[0xFF, 0xFE][..],
+            &"<a/>"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        ]
+        .concat();
+        let mut parts: Vec<(String, Vec<u8>)> = vec![
+            ("u16.xml".into(), utf16),
+            ("u16be.xml".into(), vec![0xFE, 0xFF, 0, b'<']),
+        ];
+        // The Strict namespace mark anywhere, also across the edge of a chunk.
+        for at in [
+            0,
+            5,
+            STREAM_CHUNK - 30,
+            STREAM_CHUNK - 13,
+            STREAM_CHUNK - 1,
+            STREAM_CHUNK,
+            3 * STREAM_CHUNK + 7,
+        ] {
+            let mut body = vec![b' '; at];
+            body.extend_from_slice(b"<a xmlns=\"http://purl.oclc.org/ooxml/spreadsheetml/main\"/>");
+            body.extend(std::iter::repeat_n(b' ', 1000));
+            parts.push((format!("strict{at}.xml"), body));
+        }
+        for stored in [false, true] {
+            let refs: Vec<(&str, &[u8])> = parts
+                .iter()
+                .map(|(n, b)| (n.as_str(), b.as_slice()))
+                .collect();
+            let pkg = Package::open(zip_of(&refs, stored), Limits::default(), None).unwrap();
+            for (name, _) in &parts {
+                assert_eq!(streamed(&pkg, name).unwrap(), None, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn stream_reports_read_errors_as_read_does() {
+        let body: Vec<u8> = b"<a>"
+            .iter()
+            .chain(&[b'x'; 300_000])
+            .chain(b"</a>")
+            .copied()
+            .collect();
+        let mut data = zip_of(&[("a.xml", &body)], true);
+        // Spoil one byte of the stored content: the checksum no longer matches.
+        let at = data.windows(4).position(|w| w == b"xxxx").unwrap() + 200_000;
+        data[at] = b'y';
+        let pkg = Package::open(data, Limits::default(), None).unwrap();
+        let want = pkg.read("a.xml").unwrap_err();
+        assert!(
+            want.to_string().starts_with("Could not read a.xml ("),
+            "{want}"
+        );
+        assert_eq!(streamed(&pkg, "a.xml").unwrap_err(), want);
+        // Also when the parser stops early or fails: the read error wins.
+        let early = pkg.stream_xml("a.xml", |_| Ok(()));
+        assert_eq!(early.unwrap_err(), want);
+        let failed = pkg.stream_xml("a.xml", |_| Err::<(), _>(invalid("parse")));
+        assert_eq!(failed.unwrap_err(), want);
+    }
+
+    #[test]
+    fn stream_parse_errors_ask_for_the_whole_read() {
+        let pkg =
+            Package::open(zip_of(&[("a.xml", b"<a>")], false), Limits::default(), None).unwrap();
+        assert_eq!(
+            pkg.stream_xml("a.xml", |_| Err::<(), _>(invalid("parse"))),
+            Ok(None)
+        );
+        let t = pkg.stream_xml("a.xml", |_| Err::<(), _>(timeout()));
+        assert!(matches!(t, Err(crate::Error::Timeout(_))));
     }
 
     #[test]

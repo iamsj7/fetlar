@@ -455,6 +455,40 @@ impl Block {
     }
 
     /// Plain text lines of the block (tables: one line per row, cells joined by ` | `).
+    /// [`Block::lines`] joined by newlines, built in one string (a table's lines are not collected first).
+    fn lines_joined(&self) -> String {
+        if !self.is_table() {
+            return self.lines().join("\n");
+        }
+        let mut out = String::new();
+        let mut first = true;
+        let mut start = |out: &mut String| {
+            if !first {
+                out.push('\n');
+            }
+            first = false;
+        };
+        if let Some(t) = self.title.as_deref().filter(|t| !t.is_empty()) {
+            start(&mut out);
+            out.push_str(t);
+        }
+        for r in self.rows.iter().flatten() {
+            start(&mut out);
+            for (j, c) in r.iter().enumerate() {
+                if j > 0 {
+                    out.push_str(" | ");
+                }
+                for (k, part) in c.split('\n').enumerate() {
+                    if k > 0 {
+                        out.push(' ');
+                    }
+                    out.push_str(part);
+                }
+            }
+        }
+        out
+    }
+
     pub fn lines(&self) -> Vec<String> {
         if self.is_table() {
             let mut out = Vec::new();
@@ -812,7 +846,7 @@ impl Serialize for Block {
         let mut m = s.serialize_map(None)?;
         m.serialize_entry("type", self.kind.as_str())?;
         let text: std::borrow::Cow<str> = if self.text.is_empty() {
-            self.lines().join("\n").into()
+            self.lines_joined().into()
         } else {
             self.text.as_str().into()
         };

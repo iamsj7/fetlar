@@ -4,7 +4,6 @@ use crate::model::{Block, Extra, Kind};
 use crate::normalize::{apply, apply_cow, Normalize};
 use crate::render_marks;
 use crate::util::{has_text, is_digit, is_space, rstrip, strip};
-use std::borrow::Cow;
 use std::ops::{Deref, DerefMut};
 
 /// Rendered text as it is produced: kept in a `String` (the `to_markdown` and `to_text` functions), or written
@@ -306,12 +305,8 @@ fn md_cell<'b>(buf: &'b mut String, c: &str) -> &'b str {
 
 /// A table (or chart data) in markdown, appended to `out`. Nothing is written for a table without rows.
 fn table_md_into(out: &mut Out, b: &Block, norm: Normalize, md_tables: MdTables) {
-    let rows: Vec<Vec<Cow<str>>> = b
-        .rows
-        .iter()
-        .flatten()
-        .map(|r| r.iter().map(|c| apply_cow(norm, c)).collect())
-        .collect();
+    // Cells are normalised as they are written: the table is not copied.
+    let rows: &[Vec<String>] = b.rows.as_deref().unwrap_or_default();
     let Some((head, body)) = rows.split_first() else {
         return;
     };
@@ -319,14 +314,14 @@ fn table_md_into(out: &mut Out, b: &Block, norm: Normalize, md_tables: MdTables)
         || (md_tables == MdTables::Auto && (b.rtl || !b.spans.is_empty()));
     if use_html {
         let hr = b.header_rows.min(rows.len());
-        let (head_rows, body_rows) = rows.split_at_checked(hr).unwrap_or((&rows, &[]));
+        let (head_rows, body_rows) = rows.split_at_checked(hr).unwrap_or((rows, &[]));
         out.push_str(if b.rtl {
             "<table dir=\"rtl\">"
         } else {
             "<table dir=\"ltr\">"
         });
         let cells = b.cell_spans(true);
-        let row = |out: &mut Out, i: usize, r: &[Cow<str>], tag: &str| {
+        let row = |out: &mut Out, i: usize, r: &[String], tag: &str| {
             out.push_str("\n<tr>");
             for (j, c) in r.iter().enumerate() {
                 let (rs, cs) = match cells.get(i).and_then(|row| row.get(j)) {
@@ -345,7 +340,7 @@ fn table_md_into(out: &mut Out, b: &Block, norm: Normalize, md_tables: MdTables)
                 out.push('>');
                 match marked_cell(b, i, j, norm, true) {
                     Some(s) => out.push_str(&s),
-                    None => cell_html_into(out, c),
+                    None => cell_html_into(out, &apply_cow(norm, c)),
                 }
                 out.push_str("</");
                 out.push_str(tag);
@@ -369,7 +364,7 @@ fn table_md_into(out: &mut Out, b: &Block, norm: Normalize, md_tables: MdTables)
         return;
     }
     let mut buf = String::new();
-    let mut row = |out: &mut Out, at: usize, r: &[Cow<str>]| {
+    let mut row = |out: &mut Out, at: usize, r: &[String]| {
         out.push_str("| ");
         for (j, c) in r.iter().enumerate() {
             if j > 0 {
@@ -377,7 +372,7 @@ fn table_md_into(out: &mut Out, b: &Block, norm: Normalize, md_tables: MdTables)
             }
             match marked_cell(b, at, j, norm, false) {
                 Some(s) => out.push_str(&s),
-                None => out.push_str(md_cell(&mut buf, c)),
+                None => out.push_str(md_cell(&mut buf, &apply_cow(norm, c))),
             }
         }
         out.push_str(" |");
