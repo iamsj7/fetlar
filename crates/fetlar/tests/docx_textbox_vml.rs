@@ -189,3 +189,19 @@ fn nested_anchors_watermark_scan_is_linear() {
         .count();
     assert!(n > 0 && n <= 16, "{n}");
 }
+
+#[test]
+fn many_flagged_empty_anchors_are_capped() {
+    // Thousands of watermark-named anchors with no words: each still counts towards the cap.
+    let one = r#"<w:p><w:r><w:drawing><wp:anchor><wp:docPr id="1" name="PowerPlusWaterMarkObject1"/></wp:anchor></w:drawing></w:r></w:p>"#;
+    let header = one.repeat(20_000);
+    let data = docx_with_header(&para("Body text."), &header);
+    let t0 = std::time::Instant::now();
+    let d = read_bytes(data, &marks()).unwrap();
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        t0.elapsed()
+    );
+    assert!(!md(&d).contains("watermark"));
+}

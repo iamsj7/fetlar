@@ -1581,7 +1581,7 @@ const MAX_WATERMARK_NODES: usize = 200_000;
 fn watermarks(root: Node, max_depth: usize) -> Vec<Block> {
     let mut found: Vec<(String, bool)> = Vec::new();
     // Anchors (and inline drawings) met, with whether they hold or are named as a watermark.
-    let mut anchors: Vec<(Node, bool)> = Vec::new();
+    let mut anchors: Vec<(Node, bool, Vec<String>)> = Vec::new();
     // (node, depth, nearest enclosing anchor)
     let mut stack: Vec<(Node, usize, Option<usize>)> = vec![(root, 0, None)];
     let mut nodes = 0usize;
@@ -1606,8 +1606,17 @@ fn watermarks(root: Node, max_depth: usize) -> Vec<Block> {
             let named = child(n, WP, "docPr")
                 .and_then(|d| d.attribute("name"))
                 .is_some_and(|name| name.to_lowercase().contains("watermark"));
-            anchors.push((n, named));
+            anchors.push((n, named, Vec::new()));
             here = Some(anchors.len() - 1);
+        } else if let (true, Some(i)) = (is(n, W, "p") || is(n, W, "t"), anchor) {
+            // The words of the anchor's own paragraphs, collected in this walk (bounded in size).
+            if let Some(words) = anchors.get_mut(i).map(|a| &mut a.2) {
+                if is(n, W, "p") {
+                    words.push(String::new());
+                } else if let Some(last) = words.last_mut().filter(|l| l.len() < 4096) {
+                    last.push_str(text(n));
+                }
+            }
         } else if is(n, A, "prstGeom")
             && n.attribute("prst")
                 .is_some_and(|p| p.starts_with("textPlain"))
@@ -1627,17 +1636,17 @@ fn watermarks(root: Node, max_depth: usize) -> Vec<Block> {
             }
         }
     }
-    for (anchor, flagged) in anchors {
-        if found.len() >= MAX_WATERMARKS {
+    // Every flagged anchor counts towards the cap, whether or not it gives a result.
+    let mut processed = 0usize;
+    for (anchor, flagged, words) in anchors {
+        if found.len() >= MAX_WATERMARKS || processed >= MAX_WATERMARKS {
             break;
         }
         if !flagged {
             continue;
         }
-        let words: Vec<String> = iter(anchor, W, "p")
-            .map(|p| join_text(p, W, "t"))
-            .filter(|t| has_text(t))
-            .collect();
+        processed += 1;
+        let words: Vec<String> = words.into_iter().filter(|t| has_text(t)).collect();
         if !words.is_empty() {
             found.push((words.join(" "), false));
         } else if let Some(alt) = child(anchor, WP, "docPr")
