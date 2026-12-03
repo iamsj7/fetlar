@@ -372,6 +372,10 @@ pub(crate) fn markdown_into(
                     out.push_str("**\n\n");
                 }
                 table_md_into(out, b, norm, md_tables);
+                for l in timeline_lines(b, &|t| esc(&one_line(&apply(norm, t)))) {
+                    out.push_str("\n\n");
+                    out.push_str(&l);
+                }
                 prev_list = is_list;
                 continue;
             }
@@ -415,6 +419,28 @@ pub(crate) fn markdown_into(
         out.push_str(&s);
         prev_list = is_list;
     }
+}
+
+/// A Gantt chart's tasks as `n. Task: start – end` lines (empty for any other block).
+fn timeline_lines(b: &Block, f: &dyn Fn(&str) -> String) -> Vec<String> {
+    b.chart
+        .as_deref()
+        .map(|c| {
+            c.timeline
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    format!(
+                        "{}. {}: {} \u{2013} {}",
+                        i + 1,
+                        f(&t.task),
+                        f(&t.start),
+                        f(&t.end)
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Plain text for a page's blocks (tables: one line per row, cells separated by tabs).
@@ -463,6 +489,10 @@ pub(crate) fn text_into(
                         out.push(if ch == '\n' { ' ' } else { ch });
                     }
                 }
+            }
+            for l in timeline_lines(b, &|t| one_line(&apply(norm, t))) {
+                line(out);
+                out.push_str(&l);
             }
             continue;
         }

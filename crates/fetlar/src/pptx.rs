@@ -1,7 +1,7 @@
 //! PowerPoint (PPTX): visible slides; shapes in reading order by position; titles, bullets, tables, charts,
 //! SmartArt, speaker notes, and text drawn on the slide layout or master (once per document).
 
-use crate::chart::{chart, smartart};
+use crate::chart::{chart, smartart_blocks};
 use crate::error::{too_large, Result};
 use crate::images::Images;
 use crate::lists::fmt_num;
@@ -330,9 +330,12 @@ impl<'p> Pptx<'p> {
                 .collect();
         }
         if let Some(ri) = child(gd, DGM, "relIds") {
+            let layout = attr(ri, R, "lo")
+                .and_then(|rid| rels.get(rid))
+                .map(|rel| rel.target.as_str());
             return attr(ri, R, "dm")
                 .and_then(|rid| rels.get(rid))
-                .and_then(|rel| smartart(self.pkg, &rel.target).ok())
+                .and_then(|rel| smartart_blocks(self.pkg, &rel.target, layout, self.diagrams).ok())
                 .unwrap_or_default();
         }
         Vec::new()

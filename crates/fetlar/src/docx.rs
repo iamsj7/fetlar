@@ -1,6 +1,6 @@
 //! Word (DOCX): body in document order, real list numbering, headings, tables, notes, headers and footers.
 
-use crate::chart::{chart, smartart};
+use crate::chart::{chart, smartart_blocks};
 use crate::error::{invalid, Result};
 use crate::html::html_blocks;
 use crate::images::Images;
@@ -971,7 +971,10 @@ impl<'p> Docx<'p> {
             }
             if let Some(ri) = child(gd, DGM, "relIds") {
                 if let Some(rel) = attr(ri, R, "dm").and_then(|rid| self.rels.get(rid)) {
-                    if let Ok(b) = smartart(self.pkg, &rel.target) {
+                    let layout = attr(ri, R, "lo")
+                        .and_then(|rid| self.rels.get(rid))
+                        .map(|r| r.target.as_str());
+                    if let Ok(b) = smartart_blocks(self.pkg, &rel.target, layout, self.diagrams) {
                         extras.extend(b);
                     }
                 }
