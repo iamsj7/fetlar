@@ -6,10 +6,10 @@
 //! marks (comments anchored to such a shape still appear, named after the shape).
 
 use crate::marks::{color_name, from_hsl, hsl, rgb};
-use crate::model::{Block, Comment, Extra, Kind, TextMark};
-use crate::pkg::{parse_xml, Package, A, P};
+use crate::model::{AnimStep, Block, Comment, Extra, Kind, Media, TextMark};
+use crate::pkg::{parse_xml, Package, Rels, A, P, R};
 use crate::util::{has_text, strip};
-use crate::xml::{child, is, iter, kids, path, text, Node};
+use crate::xml::{attr, child, is, iter, kids, path, text, Node};
 use std::collections::HashMap;
 
 /// Modern comments: `p188:` (PowerPoint 2018).
@@ -502,4 +502,220 @@ pub(crate) fn read_comments(
             (comment_block(c), r.anchor_key)
         })
         .collect()
+}
+
+/// Entrance effects read per slide, media clips per slide, and the longest piece of text shown for a shape.
+const MAX_ANIM_STEPS: usize = 500;
+const MAX_MEDIA: usize = 100;
+const MAX_TIMING_NODES: usize = 100_000;
+const MAX_SHOWN: usize = 40;
+const MAX_TARGET: usize = 200;
+
+fn shown(s: &str, max: usize) -> String {
+    let one = clean_name(s);
+    let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > max {
+        let cut: String = one.chars().take(max).collect();
+        format!("{cut}\u{2026}")
+    } else {
+        one
+    }
+}
+
+fn last_segment(part: &str) -> &str {
+    part.rsplit('/').next().unwrap_or(part)
+}
+
+/// The slide's entrance animations in play order (`p:timing`), one step per effect: the shape (by name and
+/// the start of its text), how it starts, and the paragraph when it builds by paragraph.
+fn animation_steps(root: Node, tree: Node) -> Vec<AnimStep> {
+    let Some(timing) = child(root, P, "timing") else {
+        return Vec::new();
+    };
+    let mut shapes: HashMap<&str, (String, Option<String>)> = HashMap::new();
+    for n in tree.descendants().take(MAX_TIMING_NODES) {
+        if !is(n, P, "cNvPr") || n.ancestors().any(|a| a.tag_name().name() == "Fallback") {
+            continue;
+        }
+        let Some(id) = n.attribute("id") else {
+            continue;
+        };
+        let words = n
+            .parent()
+            .and_then(|p| p.parent())
+            .filter(|sp| is(*sp, P, "sp"))
+            .map(|sp| iter(sp, A, "t").map(text).collect::<String>())
+            .map(|t| shown(&t, MAX_SHOWN))
+            .filter(|t| has_text(t));
+        shapes
+            .entry(id)
+            .or_insert_with(|| (shown(n.attribute("name").unwrap_or(""), MAX_SHOWN), words));
+    }
+    let mut steps = Vec::new();
+    for ctn in timing.descendants().take(MAX_TIMING_NODES) {
+        if steps.len() >= MAX_ANIM_STEPS {
+            break;
+        }
+        if !is(ctn, P, "cTn") || ctn.attribute("presetClass") != Some("entr") {
+            continue;
+        }
+        let Some(tgt) = ctn.descendants().find(|n| is(*n, P, "spTgt")) else {
+            continue;
+        };
+        let spid = tgt.attribute("spid").unwrap_or("");
+        let (name, words) = shapes.get(spid).cloned().unwrap_or_else(|| {
+            let id: String = spid.chars().filter(char::is_ascii_digit).take(12).collect();
+            (format!("shape {id}"), None)
+        });
+        let paragraph = iter(tgt, P, "pRg")
+            .next()
+            .and_then(|r| r.attribute("st"))
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .map(|v| v.saturating_add(1));
+        let trigger = match ctn.attribute("nodeType") {
+            Some("withEffect") => "with previous",
+            Some("afterEffect") => "after previous",
+            _ => "click",
+        };
+        steps.push(AnimStep {
+            shape: name,
+            text: words,
+            trigger: trigger.to_string(),
+            paragraph,
+        });
+    }
+    steps
+}
+
+/// The animation build of a slide as a note block, or none when the slide has no entrance effects.
+pub(crate) fn animation_block(root: Node, tree: Node) -> Option<Block> {
+    let steps = animation_steps(root, tree);
+    if steps.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = steps
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let label = match &s.text {
+                Some(t) => format!("\u{201c}{t}\u{201d}"),
+                None => s.shape.clone(),
+            };
+            let mut one = format!("{}. {label}", i + 1);
+            if let Some(p) = s.paragraph {
+                one.push_str(&format!(" (paragraph {p})"));
+            }
+            if s.trigger != "click" {
+                one.push_str(&format!(" ({})", s.trigger));
+            }
+            one
+        })
+        .collect();
+    Some(Block::annotation(
+        Kind::Note,
+        format!("Animation order: {}", list.join("; ")),
+        Extra::Animation { steps },
+    ))
+}
+
+/// The video and audio clips of a slide as note blocks. Nothing is opened and no link is followed: a link is
+/// shown as the text the file holds.
+pub(crate) fn media_blocks(tree: Node, rels: &Rels) -> Vec<Block> {
+    let mut out = Vec::new();
+    for pic in tree.descendants().take(MAX_TIMING_NODES) {
+        if out.len() >= MAX_MEDIA {
+            break;
+        }
+        if !is(pic, P, "pic") || pic.ancestors().any(|a| a.tag_name().name() == "Fallback") {
+            continue;
+        }
+        let Some(nv) = path(pic, &[(P, "nvPicPr"), (P, "nvPr")]) else {
+            continue;
+        };
+        let mut declared: Option<&str> = None;
+        let mut rid: Option<&str> = None;
+        for n in nv.descendants().take(1_000) {
+            if !n.is_element() {
+                continue;
+            }
+            let name = n.tag_name().name();
+            let in_a = n.tag_name().namespace() == Some(A);
+            let hit = match name {
+                "videoFile" | "quickTimeFile" if in_a => Some("video"),
+                "audioFile" | "wavAudioFile" if in_a => Some("audio"),
+                "media" if !in_a => Some(""),
+                _ => None,
+            };
+            let Some(hit) = hit else { continue };
+            let id = attr(n, R, "link").or_else(|| attr(n, R, "embed"));
+            if let Some(id) = id.filter(|i| !i.is_empty()) {
+                if rid.is_none() || !hit.is_empty() {
+                    declared = Some(hit).filter(|h| !h.is_empty()).or(declared);
+                    rid = Some(id);
+                }
+                if !hit.is_empty() {
+                    break;
+                }
+            }
+        }
+        let Some(rel) = rid.and_then(|r| rels.get(r)) else {
+            continue;
+        };
+        let target = if rel.external {
+            shown(&rel.target, MAX_TARGET)
+        } else {
+            shown(last_segment(&rel.target), MAX_TARGET)
+        };
+        let lower = target.to_lowercase();
+        let by_name = ["mp3", "wav", "m4a", "wma", "aac", "ogg", "flac", "mid"]
+            .iter()
+            .any(|e| lower.ends_with(&format!(".{e}")));
+        let kind = match (rel.typ.as_str(), declared) {
+            ("audio", _) => "audio",
+            ("video", _) => "video",
+            (_, Some(k)) => k,
+            _ if by_name => "audio",
+            _ => "video",
+        };
+        let cnv = child(nv.parent().unwrap_or(nv), P, "cNvPr");
+        let alt = cnv
+            .and_then(|c| c.attribute("descr").or_else(|| c.attribute("title")))
+            .map(|a| shown(a, MAX_TARGET))
+            .filter(|a| has_text(a));
+        let poster = find_blip(pic)
+            .and_then(|b| rels.get(b))
+            .filter(|r| !r.external)
+            .map(|r| shown(last_segment(&r.target), MAX_TARGET));
+        let linked = rel.external;
+        let mut line = format!(
+            "{}{}: {target}",
+            if kind == "audio" { "Audio" } else { "Video" },
+            if linked { " (linked)" } else { " (embedded)" }
+        );
+        if let Some(p) = &poster {
+            line.push_str(&format!(", poster {p}"));
+        }
+        if let Some(a) = &alt {
+            line.push_str(&format!(", alt \u{201c}{a}\u{201d}"));
+        }
+        out.push(Block::annotation(
+            Kind::Note,
+            line,
+            Extra::Media(Media {
+                kind: kind.to_string(),
+                target,
+                linked,
+                alt,
+                poster,
+            }),
+        ));
+    }
+    out
+}
+
+fn find_blip<'a>(pic: Node<'a, '_>) -> Option<&'a str> {
+    child(pic, P, "blipFill")
+        .and_then(|f| child(f, A, "blip"))
+        .and_then(|b| attr(b, R, "embed"))
+        .filter(|r| !r.is_empty())
 }

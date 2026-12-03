@@ -759,6 +759,8 @@ impl<'p> Pptx<'p> {
                     self.diagrams_on(tree, slide_w, slide_h, &mut items);
                 }
                 if self.marks {
+                    comment_blocks.extend(pm::animation_block(sld.root_element(), tree));
+                    comment_blocks.extend(pm::media_blocks(tree, &srels));
                     for (block, key) in pm::read_comments(
                         self.pkg,
                         part,

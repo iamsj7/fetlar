@@ -231,6 +231,40 @@ pub enum Extra {
         text: String,
         picture: bool,
     },
+    /// The entrance animations of a slide, in the order they play (PowerPoint, `--marks`).
+    Animation {
+        steps: Vec<AnimStep>,
+    },
+    /// A video or audio clip on a slide (PowerPoint, `--marks`).
+    Media(Media),
+}
+
+/// One entrance effect of a slide's animation build.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnimStep {
+    /// The shape's name.
+    pub shape: String,
+    /// The start of the shape's text, when it has any.
+    pub text: Option<String>,
+    /// "click", "with previous" or "after previous".
+    pub trigger: String,
+    /// The 1-based paragraph the effect builds, when it builds by paragraph.
+    pub paragraph: Option<usize>,
+}
+
+/// A video or audio clip: what the file says about it, never opened or followed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Media {
+    /// "video" or "audio".
+    pub kind: String,
+    /// The file name of an embedded clip, or the link target of a linked one.
+    pub target: String,
+    /// The clip is linked (outside the file), not embedded.
+    pub linked: bool,
+    /// The alt text of the clip's picture frame.
+    pub alt: Option<String>,
+    /// The file name of the poster image, when the clip has one.
+    pub poster: Option<String>,
 }
 
 // ---- Diagrams and chart details (wave 0.6.1) ----

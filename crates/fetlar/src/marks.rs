@@ -300,6 +300,52 @@ impl Extra {
                     },
                 )
             }
+            Extra::Animation { steps } => {
+                #[derive(Serialize)]
+                struct S<'a> {
+                    order: usize,
+                    shape: &'a str,
+                    #[serde(skip_serializing_if = "Option::is_none")]
+                    text: &'a Option<String>,
+                    trigger: &'a str,
+                    #[serde(skip_serializing_if = "Option::is_none")]
+                    paragraph: Option<usize>,
+                }
+                let v: Vec<S> = steps
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| S {
+                        order: i + 1,
+                        shape: &s.shape,
+                        text: &s.text,
+                        trigger: &s.trigger,
+                        paragraph: s.paragraph,
+                    })
+                    .collect();
+                m.serialize_entry("animation", &v)
+            }
+            Extra::Media(md) => {
+                #[derive(Serialize)]
+                struct M<'a> {
+                    kind: &'a str,
+                    target: &'a str,
+                    linked: bool,
+                    #[serde(skip_serializing_if = "Option::is_none")]
+                    alt: &'a Option<String>,
+                    #[serde(skip_serializing_if = "Option::is_none")]
+                    poster: &'a Option<String>,
+                }
+                m.serialize_entry(
+                    "media",
+                    &M {
+                        kind: &md.kind,
+                        target: &md.target,
+                        linked: md.linked,
+                        alt: &md.alt,
+                        poster: &md.poster,
+                    },
+                )
+            }
         }
     }
 }

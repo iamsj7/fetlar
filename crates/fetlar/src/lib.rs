@@ -44,9 +44,9 @@ pub use error::{Error, Result};
 pub use input::InputFormat;
 pub use marks::{color_label, color_name};
 pub use model::{
-    Block, CellMark, Change, ChangeKind, ChartInfo, Comment, DEdge, DNode, Diagram, DiagramKind,
-    DiagramMode, DiagramSource, DocKind, Document, Extra, Found, GanttTask, Kind, Lane, Page, Role,
-    Span, TextMark,
+    AnimStep, Block, CellMark, Change, ChangeKind, ChartInfo, Comment, DEdge, DNode, Diagram,
+    DiagramKind, DiagramMode, DiagramSource, DocKind, Document, Extra, Found, GanttTask, Kind,
+    Lane, Media, Page, Role, Span, TextMark,
 };
 pub use normalize::Normalize;
 pub use pkg::unpacked_size;
