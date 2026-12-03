@@ -386,6 +386,7 @@ pub(crate) fn markdown_into(
                     _ => s,
                 }
             }
+            Kind::Diagram => apply_cow(norm, &b.text).into_owned(),
             Kind::Note => inline_md(b, norm)
                 .split('\n')
                 .map(|l| format!("> {l}"))

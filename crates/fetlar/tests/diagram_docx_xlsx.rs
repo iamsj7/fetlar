@@ -153,12 +153,10 @@ fn group_without_ids(first_text_runs: &str) -> String {
         )
     };
     let run = |t: &str| format!("<w:r><w:t>{t}</w:t></w:r>");
-    let line = format!(
-        r#"<wps:wsp><wps:cNvCnPr/><wps:spPr><a:xfrm><a:off x="1200000" y="250000"/><a:ext cx="600000" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln><a:tailEnd type="triangle"/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp>"#
-    );
+    let line = r#"<wps:wsp><wps:cNvCnPr/><wps:spPr><a:xfrm><a:off x="1200000" y="250000"/><a:ext cx="600000" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln><a:tailEnd type="triangle"/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp>"#;
     let inner = nb(first_text_runs, 0, 0)
         + &nb(&run("Second"), 1_800_000, 0)
-        + &line
+        + line
         + &nb(&run("Stray note"), 0, 3_000_000);
     format!(
         r#"<w:drawing><wp:inline><wp:docPr id="1" name="Group"/><a:graphic><a:graphicData uri="{WPG}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4800000" cy="3500000"/><a:chOff x="0" y="0"/><a:chExt cx="4800000" cy="3500000"/></a:xfrm></wpg:grpSpPr>{inner}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing>"#

@@ -8,4 +8,5 @@ pub(crate) mod geom;
 pub(crate) mod pptx;
 pub(crate) mod render;
 pub(crate) mod resolve;
+pub(crate) mod svg;
 pub(crate) mod xlsx;

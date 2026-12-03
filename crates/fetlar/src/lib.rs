@@ -133,6 +133,12 @@ pub struct RenderOptions {
     pub md_tables: MdTables,
 }
 
+/// The text form of a diagram: numbered steps with `→ n` links (`◇` decisions, `≈` links found by position,
+/// `—` undirected links), or a nested list for a hierarchy. Node ids are taken to be in reading order.
+pub fn diagram_lines(d: &Diagram, rtl: bool) -> Vec<String> {
+    diagram::render::lines(d, rtl)
+}
+
 /// Read an Office, CSV/TSV or HTML file from disk. The extension helps to tell text formats apart.
 pub fn read_path(path: impl AsRef<std::path::Path>, opts: &Options) -> Result<Document> {
     let data =
