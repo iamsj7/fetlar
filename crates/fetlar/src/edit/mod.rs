@@ -204,6 +204,8 @@ pub(crate) struct Ctx<'a> {
     pub notes: Vec<String>,
     /// Word: the styles that hide their text.
     pub hidden_styles: HashSet<String>,
+    /// Bytes of the changed parts in `store`.
+    held: u64,
 }
 
 impl Ctx<'_> {
@@ -247,7 +249,8 @@ impl Ctx<'_> {
         Ok(s)
     }
 
-    /// Replace (or add) a part.
+    /// Replace (or add) a part. The changed parts of the whole call, held until the file is written, stay
+    /// within `Limits::max_uncompressed_mb` together (not each on its own).
     pub fn put(&mut self, name: &str, text: String) -> Result<()> {
         let key = name.to_ascii_lowercase();
         let max = self
@@ -255,9 +258,14 @@ impl Ctx<'_> {
             .limits
             .max_uncompressed_mb
             .saturating_mul(1024 * 1024);
-        if text.len() as u64 > max {
+        let before = self.store.get(&key).map_or(0, |(_, b)| b.len() as u64);
+        let after = self
+            .held
+            .saturating_sub(before)
+            .saturating_add(text.len() as u64 + 3);
+        if after > max {
             return Err(too_large(format!(
-                "The edited part {name} is larger than the {} MB limit",
+                "The edited parts are larger than the {} MB limit together (at {name})",
                 self.opts.limits.max_uncompressed_mb
             )));
         }
@@ -266,6 +274,10 @@ impl Ctx<'_> {
             bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
         }
         bytes.extend_from_slice(text.as_bytes());
+        self.held = self
+            .held
+            .saturating_sub(before)
+            .saturating_add(bytes.len() as u64);
         self.store.insert(key, (name.to_string(), bytes));
         Ok(())
     }
@@ -383,6 +395,7 @@ pub fn edit(
         applied: Vec::new(),
         notes: Vec::new(),
         hidden_styles: HashSet::new(),
+        held: 0,
     };
     let tracked = match kind {
         Kind::Docx => {

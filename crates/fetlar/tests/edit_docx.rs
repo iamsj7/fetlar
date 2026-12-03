@@ -854,3 +854,44 @@ fn text_hidden_by_a_character_style_is_not_matched() {
         assert!(read_md(&out, true).contains("0000"), "{shown}");
     }
 }
+
+#[test]
+fn the_size_limit_covers_every_changed_part_together() {
+    // Two parts of 0.9 MB that each grow to 1.1 MB: each is under a 2 MB limit, together they are not.
+    let filler = "q".repeat(900_000);
+    let para = format!("<w:p><w:r><w:t>{filler} MARK</w:t></w:r></w:p>");
+    let file = package(&[
+        (
+            "_rels/.rels",
+            rels(&[rel("r1", "officeDocument", "word/document.xml")]),
+        ),
+        (
+            "word/document.xml",
+            format!(r#"<w:document xmlns:w="{W}"><w:body>{para}</w:body></w:document>"#),
+        ),
+        (
+            "word/_rels/document.xml.rels",
+            rels(&[rel("h1", "header", "header1.xml")]),
+        ),
+        (
+            "word/header1.xml",
+            format!(r#"<w:hdr xmlns:w="{W}">{para}</w:hdr>"#),
+        ),
+    ]);
+    let limits = fetlar::Limits {
+        max_uncompressed_mb: 2,
+        ..fetlar::Limits::default()
+    };
+    let o = EditOptions {
+        limits,
+        ..plain_opts()
+    };
+    let grow = replace("MARK", &"z".repeat(200_000));
+    let e = edit(&file, None, std::slice::from_ref(&grow), &o)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("together"), "{e}");
+    // A change that keeps the parts small goes through.
+    let (_, rep) = edit(&file, None, &[replace("MARK", "DONE")], &o).unwrap();
+    assert_eq!(rep.applied[0].count, 2);
+}
