@@ -439,19 +439,16 @@ pub(crate) fn markdown_into(
             }
             Kind::Table | Kind::Chart => {
                 // Written straight into `out`: a table is shown when it has rows, a chart title always.
-                let title = b
-                    .title
-                    .as_deref()
-                    .filter(|t| !t.is_empty() && b.kind == Kind::Chart);
-                if title.is_none() && b.rows.iter().flatten().next().is_none() {
+                let caption = chart_caption(b, &|t| esc(&one_line(&apply(norm, t))));
+                if caption.is_none() && b.rows.iter().flatten().next().is_none() {
                     continue;
                 }
                 if out.len() > start {
                     out.push_str(sep);
                 }
-                if let Some(title) = title {
+                if let Some(caption) = caption {
                     out.push_str("**");
-                    out.push_str(&esc(&apply(norm, title)));
+                    out.push_str(&caption);
                     out.push_str("**\n\n");
                 }
                 table_md_into(out, b, norm, md_tables);
@@ -541,6 +538,63 @@ pub(crate) fn with_formulas(blocks: &[Block], on: bool) -> std::borrow::Cow<'_, 
     )
 }
 
+/// One caption line for a chart: `Chart (scatter): Title \u{2014} x: Axis, y: Axis`.
+/// Parts that are not known are left out; nothing for a non-chart, a Gantt chart
+/// (which keeps only its bare title) or a chart with no title, no axes and no known type. `f` prepares each piece of text.
+fn chart_caption(b: &Block, f: &dyn Fn(&str) -> String) -> Option<String> {
+    if b.kind != Kind::Chart {
+        return None;
+    }
+    let info = b.chart.as_deref();
+    let title = b.title.as_deref().filter(|t| !t.is_empty());
+    if info.is_some_and(|c| !c.timeline.is_empty()) {
+        // A Gantt chart keeps its bare title: the timeline lines say the rest.
+        return title.map(f);
+    }
+    let title = title.map(str::trim).filter(|t| !t.is_empty());
+    let kind = info.map(|c| c.chart_type.trim()).filter(|t| !t.is_empty());
+    let axes: Vec<&str> = info
+        .map(|c| {
+            c.axes
+                .iter()
+                .map(|a| a.trim())
+                .filter(|a| !a.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if title.is_none() && axes.is_empty() && kind.is_none() {
+        return None;
+    }
+    let mut out = String::from("Chart");
+    if let Some(k) = kind {
+        out.push_str(" (");
+        out.push_str(&f(k));
+        out.push(')');
+    }
+    if let Some(t) = title {
+        out.push_str(": ");
+        out.push_str(&f(t));
+    }
+    if !axes.is_empty() {
+        out.push_str(if title.is_some() { " \u{2014} " } else { ": " });
+        // A horizontal bar chart lists its category axis (drawn up the side) first.
+        let flipped = kind == Some("bar");
+        let parts: Vec<String> = match axes.as_slice() {
+            [a, v] => {
+                let (x, y) = if flipped { (v, a) } else { (a, v) };
+                vec![format!("x: {}", f(x)), format!("y: {}", f(y))]
+            }
+            [a] => vec![format!("axis: {}", f(a))],
+            many => vec![format!(
+                "axes: {}",
+                many.iter().map(|a| f(a)).collect::<Vec<_>>().join(", ")
+            )],
+        };
+        out.push_str(&parts.join(", "));
+    }
+    Some(out)
+}
+
 /// A Gantt chart's tasks as `n. Task: start – end` lines (empty for any other block).
 fn timeline_lines(b: &Block, f: &dyn Fn(&str) -> String) -> Vec<String> {
     b.chart
@@ -591,13 +645,9 @@ pub(crate) fn text_into(
     };
     for b in blocks {
         if b.is_table() {
-            if let Some(title) = b
-                .title
-                .as_deref()
-                .filter(|t| !t.is_empty() && b.kind == Kind::Chart)
-            {
+            if let Some(caption) = chart_caption(b, &|t| one_line(&apply(norm, t))) {
                 line(out);
-                out.push_str(&apply_cow(norm, title));
+                out.push_str(&caption);
             }
             for r in b.rows.iter().flatten() {
                 line(out);
@@ -659,6 +709,90 @@ pub(crate) fn text_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::ChartInfo;
+
+    fn chart(title: Option<&str>, kind: &str, axes: &[&str]) -> Block {
+        let mut b = Block::text(Kind::Chart, "", None);
+        b.title = title.map(str::to_string);
+        b.with_chart(ChartInfo {
+            chart_type: kind.to_string(),
+            stacked: false,
+            axes: axes.iter().map(|a| a.to_string()).collect(),
+            helper_series: vec![],
+            timeline: vec![],
+        })
+    }
+
+    fn cap(b: &Block) -> Option<String> {
+        chart_caption(b, &|t| esc(&one_line(&apply(Normalize::None, t))))
+    }
+
+    #[test]
+    fn chart_caption_all_parts() {
+        let b = chart(
+            Some("Page load time"),
+            "scatter",
+            &["Roles / users", "Load (ms)"],
+        );
+        assert_eq!(
+            cap(&b).as_deref(),
+            Some("Chart (scatter): Page load time \u{2014} x: Roles / users, y: Load (ms)")
+        );
+    }
+
+    #[test]
+    fn chart_caption_some_parts() {
+        assert_eq!(
+            cap(&chart(Some("Sales"), "pie", &[])).as_deref(),
+            Some("Chart (pie): Sales")
+        );
+        assert_eq!(
+            cap(&chart(None, "line", &["Year", "Total"])).as_deref(),
+            Some("Chart (line): x: Year, y: Total")
+        );
+        assert_eq!(
+            cap(&chart(Some("Only title"), "", &[])).as_deref(),
+            Some("Chart: Only title")
+        );
+        assert_eq!(
+            cap(&chart(None, "bar", &["Team", "Hours"])).as_deref(),
+            Some("Chart (bar): x: Hours, y: Team")
+        );
+    }
+
+    #[test]
+    fn chart_caption_none_when_nothing_is_known() {
+        assert_eq!(cap(&chart(None, "", &[])), None);
+        assert_eq!(cap(&chart(Some("  "), "", &[])), None);
+    }
+
+    #[test]
+    fn chart_caption_keeps_arabic_and_escapes_markdown() {
+        let b = chart(Some("المبيعات"), "column", &["الشهر", "القيمة"]);
+        assert_eq!(
+            cap(&b).as_deref(),
+            Some("Chart (column): المبيعات \u{2014} x: الشهر, y: القيمة")
+        );
+        let m = chart(Some("a_b *c* [d]"), "line", &[]);
+        assert_eq!(
+            cap(&m).as_deref(),
+            Some("Chart (line): a\\_b \\*c\\* \\[d\\]")
+        );
+    }
+
+    #[test]
+    fn chart_caption_skips_gantt() {
+        let mut b = chart(Some("Plan"), "bar", &[]);
+        if let Some(c) = b.chart.as_deref_mut() {
+            c.timeline.push(crate::model::GanttTask {
+                task: "A".into(),
+                start: "1".into(),
+                end: "2".into(),
+                duration: "1".into(),
+            });
+        }
+        assert_eq!(cap(&b).as_deref(), Some("Plan"));
+    }
 
     fn h(text: &str) -> String {
         heading_md(&Block::text(Kind::Heading, text, None), Normalize::None)
