@@ -378,7 +378,18 @@ pub fn table_full(
     header_rows: usize,
     cells: Vec<CellMark>,
 ) -> Option<Block> {
-    let keep_row: Vec<bool> = rows.iter().map(|r| r.iter().any(|c| has_text(c))).collect();
+    // A cell with a formula keeps its row and column even when it has no value (a formula never calculated).
+    let formula_at = |i: usize, j: Option<usize>| {
+        cells
+            .iter()
+            .any(|c| c.formula.is_some() && c.row == i && j.is_none_or(|j| c.col == j))
+    };
+    let has_formulas = cells.iter().any(|c| c.formula.is_some());
+    let keep_row: Vec<bool> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| r.iter().any(|c| has_text(c)) || (has_formulas && formula_at(i, None)))
+        .collect();
     let in_width = rows.iter().map(Vec::len).max().unwrap_or(0);
     let mut rows: Vec<Vec<String>> = rows
         .into_iter()
@@ -394,7 +405,10 @@ pub fn table_full(
         r.resize(width, String::new());
     }
     let keep: Vec<bool> = (0..width)
-        .map(|j| rows.iter().any(|r| r.get(j).is_some_and(|c| has_text(c))))
+        .map(|j| {
+            rows.iter().any(|r| r.get(j).is_some_and(|c| has_text(c)))
+                || (has_formulas && cells.iter().any(|c| c.formula.is_some() && c.col == j))
+        })
         .collect();
     if keep.contains(&false) {
         for r in rows.iter_mut() {

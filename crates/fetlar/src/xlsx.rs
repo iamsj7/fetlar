@@ -1322,8 +1322,8 @@ impl<'p> Xlsx<'p> {
                         }
                     }
                 }
-                if !val.is_empty() {
-                    if let Some(ms) = msink.as_mut() {
+                if !val.is_empty() || (formula_cell && !*cut) {
+                    if let Some(ms) = msink.as_mut().filter(|_| !val.is_empty()) {
                         ms.cell(&self.looks, *r, cc, cell, &val);
                     }
                     grid.entry(*r).or_default().push((cc, val));

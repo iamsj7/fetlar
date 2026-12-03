@@ -303,3 +303,48 @@ fn formula_only_cells_count_against_budget() {
         d.warnings
     );
 }
+
+#[test]
+fn formula_without_cached_value_listed() {
+    // Written by a tool: no <v>, Excel calculates on opening.
+    let rows = vec![
+        row(
+            1,
+            &[
+                num("A1", "1"),
+                num("B1", "2"),
+                r#"<c r="C1"><f>SUM(A1:B1)</f></c>"#.into(),
+            ],
+        ),
+        row(
+            2,
+            &[
+                num("A2", "3"),
+                num("B2", "4"),
+                r#"<c r="C2"><f>SUM(A2:B2)</f></c>"#.into(),
+            ],
+        ),
+    ];
+    let d = read(&rows, &with_formulas());
+    let t = table(&d);
+    assert_eq!(
+        t["formulas"],
+        json!([
+            {"row": 0, "col": 2, "formula": "=SUM(A1:B1)"},
+            {"row": 1, "col": 2, "formula": "=SUM(A2:B2)"},
+        ])
+    );
+    assert_eq!(t["rows"][0].as_array().unwrap().len(), 3);
+    let o = RenderOptions {
+        formulas: true,
+        ..RenderOptions::default()
+    };
+    assert!(
+        d.to_markdown(&o).contains("⟨=SUM(A1:B1)⟩"),
+        "{}",
+        d.to_markdown(&o)
+    );
+    // Without the option the column is not there.
+    let plain = read(&rows, &Options::default());
+    assert_eq!(table(&plain)["rows"][0].as_array().unwrap().len(), 2);
+}
