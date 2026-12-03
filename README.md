@@ -557,6 +557,11 @@ the MCP tools or the command line. Copy the `skills/fetlar` folder to `~/.claude
 - Word, Excel and PowerPoint files: run `fetlar <file>` to read them as Markdown (`-t json` for structure).
 ```
 
+**On Glama.** Fetlar is listed in the [Glama MCP directory](https://glama.ai/mcp/servers/iamsj7/fetlar), where
+you can browse its tools and check its quality score before you install it.
+
+[![Fetlar MCP server on Glama](https://glama.ai/mcp/servers/iamsj7/fetlar/badges/score.svg)](https://glama.ai/mcp/servers/iamsj7/fetlar)
+
 ## What you get
 
 | | Word | Excel | PowerPoint |
