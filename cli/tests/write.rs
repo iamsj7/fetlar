@@ -21,7 +21,10 @@ fn run_in(dir: Option<&Path>, args: &[&str], input: &str) -> (i32, Vec<u8>, Stri
         cmd.current_dir(d);
     }
     let mut c = cmd.spawn().unwrap();
-    c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    // A child that refuses early may exit before reading its input: a broken pipe is not a failure.
+    if let Err(e) = c.stdin.take().unwrap().write_all(input.as_bytes()) {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+    }
     let o = c.wait_with_output().unwrap();
     (
         o.status.code().unwrap(),
