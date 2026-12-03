@@ -348,3 +348,33 @@ fn formula_without_cached_value_listed() {
     let plain = read(&rows, &Options::default());
     assert_eq!(table(&plain)["rows"][0].as_array().unwrap().len(), 2);
 }
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "scale test: run with --release")]
+fn many_formula_cells_trim_is_linear() {
+    // 200,000 formula-only cells (500 rows by 400 columns): trimming must not scan every cell per row/column.
+    let rows: Vec<String> = (1..=500)
+        .map(|r| {
+            let cells: Vec<String> = (1..=400)
+                .map(|c| {
+                    let mut name = String::new();
+                    let mut n = c;
+                    while n > 0 {
+                        name.insert(0, char::from(b'A' + ((n - 1) % 26) as u8));
+                        n = (n - 1) / 26;
+                    }
+                    format!(r#"<c r="{name}{r}"><f>1+{c}</f></c>"#)
+                })
+                .collect();
+            row(r, &cells)
+        })
+        .collect();
+    let t0 = std::time::Instant::now();
+    let d = read(&rows, &with_formulas());
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        t0.elapsed()
+    );
+    assert_eq!(table(&d)["formulas"].as_array().unwrap().len(), 200_000);
+}

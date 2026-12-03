@@ -379,16 +379,17 @@ pub fn table_full(
     cells: Vec<CellMark>,
 ) -> Option<Block> {
     // A cell with a formula keeps its row and column even when it has no value (a formula never calculated).
-    let formula_at = |i: usize, j: Option<usize>| {
-        cells
-            .iter()
-            .any(|c| c.formula.is_some() && c.row == i && j.is_none_or(|j| c.col == j))
-    };
-    let has_formulas = cells.iter().any(|c| c.formula.is_some());
+    // One pass over the cells: the rows and columns that hold a formula.
+    let mut formula_rows = std::collections::HashSet::new();
+    let mut formula_cols = std::collections::HashSet::new();
+    for c in cells.iter().filter(|c| c.formula.is_some()) {
+        formula_rows.insert(c.row);
+        formula_cols.insert(c.col);
+    }
     let keep_row: Vec<bool> = rows
         .iter()
         .enumerate()
-        .map(|(i, r)| r.iter().any(|c| has_text(c)) || (has_formulas && formula_at(i, None)))
+        .map(|(i, r)| r.iter().any(|c| has_text(c)) || formula_rows.contains(&i))
         .collect();
     let in_width = rows.iter().map(Vec::len).max().unwrap_or(0);
     let mut rows: Vec<Vec<String>> = rows
@@ -406,8 +407,7 @@ pub fn table_full(
     }
     let keep: Vec<bool> = (0..width)
         .map(|j| {
-            rows.iter().any(|r| r.get(j).is_some_and(|c| has_text(c)))
-                || (has_formulas && cells.iter().any(|c| c.formula.is_some() && c.col == j))
+            rows.iter().any(|r| r.get(j).is_some_and(|c| has_text(c))) || formula_cols.contains(&j)
         })
         .collect();
     if keep.contains(&false) {
