@@ -191,6 +191,11 @@ pub(super) struct TeeOut {
     /// A sheet was left out (hidden): `grids` counts its cells against the cell limit, so this read cannot
     /// say whether `grids` would have succeeded.
     pub unsure: bool,
+    /// Cells of sheets already handed over one at a time ([`TeeOut::take_sheet`]), still counted against the
+    /// cell limit.
+    pub handed: u64,
+    /// Formula bytes left for the sheets not handed over yet (`None`: none handed over so far).
+    pub formula_left: Option<u64>,
 }
 
 impl TeeOut {
@@ -208,36 +213,7 @@ impl TeeOut {
         let mut formula_bytes = limits.max_uncompressed_mb.saturating_mul(1024 * 1024);
         let mut done: HashMap<String, Vec<crate::cells::CellValue>> = HashMap::new();
         for (name, cells) in self.sheets {
-            let mut by_pos: std::collections::BTreeMap<(u32, u32), String> = Default::default();
-            for c in cells {
-                let Some((r, col)) = c.at else {
-                    continue;
-                };
-                let has_formula = match &c.formula {
-                    Some(text) if !text.is_empty() => {
-                        if text.len() > 4 * MAX_FORMULA_CHARS
-                            || text.chars().count() > MAX_FORMULA_CHARS
-                        {
-                            return None;
-                        }
-                        let rel = to_relative(text, r, col);
-                        formula_bytes = formula_bytes.checked_sub(rel.len() as u64)?;
-                        true
-                    }
-                    Some(_) if c.shared => true,
-                    _ => false,
-                };
-                if has_formula || has_text(&c.value) {
-                    by_pos.insert((r, col), c.value);
-                }
-            }
-            done.insert(
-                name,
-                by_pos
-                    .into_iter()
-                    .map(|((row, col), value)| crate::cells::CellValue { row, col, value })
-                    .collect(),
-            );
+            done.insert(name, sheet_values(cells, &mut formula_bytes)?);
         }
         Some(
             self.states
@@ -250,6 +226,84 @@ impl TeeOut {
                 .collect(),
         )
     }
+
+    /// The cells of the sheet just read (number `index` of the sheets read, named `name`), as [`TeeOut::finish`]
+    /// would give them, for a workbook handed over a sheet at a time; its cells are then dropped here and only
+    /// counted. `None` when they cannot be known (see [`TeeOut::finish`]); from then on every sheet's are `None`.
+    /// The caller makes sure that no two sheets have one name.
+    pub(super) fn take_sheet(
+        &mut self,
+        index: usize,
+        name: &str,
+        limits: &crate::Limits,
+    ) -> Option<crate::cells::SheetCells> {
+        if self.unsure {
+            return None;
+        }
+        let cells = match self.sheets.pop() {
+            Some((n, cells)) if n == name => cells,
+            Some(other) => {
+                self.sheets.push(other);
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
+        self.handed += cells.len() as u64;
+        let mut left = self
+            .formula_left
+            .unwrap_or_else(|| limits.max_uncompressed_mb.saturating_mul(1024 * 1024));
+        let values = if self.handed > limits.max_cells {
+            None
+        } else {
+            sheet_values(cells, &mut left)
+        };
+        self.formula_left = Some(left);
+        let Some(values) = values else {
+            self.unsure = true;
+            return None;
+        };
+        let hidden = self.states.get(index).is_some_and(|s| s.1);
+        Some(crate::cells::SheetCells {
+            name: name.to_string(),
+            hidden,
+            cells: values,
+        })
+    }
+}
+
+/// One sheet's tee cells as `grids` gives them, charging their formulas to `formula_bytes`; `None` when a formula
+/// is too long or the formulas are over the limit.
+fn sheet_values(
+    cells: Vec<TeeCell>,
+    formula_bytes: &mut u64,
+) -> Option<Vec<crate::cells::CellValue>> {
+    let mut by_pos: std::collections::BTreeMap<(u32, u32), String> = Default::default();
+    for c in cells {
+        let Some((r, col)) = c.at else {
+            continue;
+        };
+        let has_formula = match &c.formula {
+            Some(text) if !text.is_empty() => {
+                if text.len() > 4 * MAX_FORMULA_CHARS || text.chars().count() > MAX_FORMULA_CHARS {
+                    return None;
+                }
+                let rel = to_relative(text, r, col);
+                *formula_bytes = formula_bytes.checked_sub(rel.len() as u64)?;
+                true
+            }
+            Some(_) if c.shared => true,
+            _ => false,
+        };
+        if has_formula || has_text(&c.value) {
+            by_pos.insert((r, col), c.value);
+        }
+    }
+    Some(
+        by_pos
+            .into_iter()
+            .map(|((row, col), value)| crate::cells::CellValue { row, col, value })
+            .collect(),
+    )
 }
 
 /// One sheet of the workbook list: name, state and the part that holds its cells.

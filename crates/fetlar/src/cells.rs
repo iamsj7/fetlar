@@ -53,6 +53,63 @@ pub fn read_with_cells(
     crate::read_with_cells_inner(data, format, opts)
 }
 
+/// How [`read_by_sheet`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BySheet {
+    /// Every sheet was handed over. `cells`: the cells handed with them are what [`read_cells`] gives; when
+    /// false, [`read_cells`] refuses the workbook (it is over the cell or formula limit) and the cells handed
+    /// over are to be dropped.
+    Read { cells: bool },
+    /// Nothing was handed over: the file cannot be read this way (not an `.xlsx` workbook, `marks` set, a
+    /// hidden sheet left out, two sheets with one name). Read it with [`read_with_cells`].
+    NotRead,
+}
+
+/// Read an `.xlsx` workbook one sheet at a time: each page of what [`read_with_cells`] would give is handed to
+/// `each` as soon as its sheet is read, with that sheet's cells (`None` once they cannot be known), and not
+/// kept, so the whole document is never in memory at once. Sheets are read one after another whatever
+/// `opts.parallel` says. An error is the one [`read_with_cells`] gives; pages handed over before it are then
+/// not the whole workbook.
+pub fn read_by_sheet(
+    data: Vec<u8>,
+    opts: &Options,
+    each: &mut dyn FnMut(crate::Page, Option<SheetCells>),
+) -> Result<BySheet> {
+    if !data.starts_with(b"PK") || opts.marks {
+        return Ok(BySheet::NotRead);
+    }
+    let pkg = Package::open(data, opts.limits, opts.deadline)?;
+    let main = pkg
+        .rel_of_type("", "officeDocument")?
+        .ok_or_else(|| invalid("Not an Office document (no main part)"))?;
+    if !pkg.has(&main) {
+        return Err(invalid(
+            "The Office file is damaged: its main document part is missing",
+        ));
+    }
+    let src = pkg.text(&main)?;
+    if crate::docx_body::root_is_document(&src) {
+        return Ok(BySheet::NotRead);
+    }
+    let doc = parse_xml(&src)?;
+    let tn = doc.root_element().tag_name();
+    if (tn.namespace().unwrap_or(""), tn.name()) != (S, "workbook") {
+        return Ok(BySheet::NotRead);
+    }
+    let read = crate::xlsx::Xlsx::new(&pkg, &main, false, opts.hidden)?
+        .with_formulas(opts.formulas)
+        .with_diagrams(opts.diagrams)
+        .with_cell_tee()
+        .pages_each(&doc, each)?;
+    if pkg.expired() {
+        return Err(timeout());
+    }
+    Ok(match read {
+        Some((_, cells)) => BySheet::Read { cells },
+        None => BySheet::NotRead,
+    })
+}
+
 /// Read the cells of an `.xlsx` or old `.xls` workbook (every sheet, hidden ones flagged). Other files are
 /// refused.
 pub fn read_cells(data: Vec<u8>, opts: &Options) -> Result<Vec<SheetCells>> {

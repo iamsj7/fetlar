@@ -24,6 +24,9 @@ use tantivy::schema::{
 };
 use tantivy::{Index, IndexWriter, Searcher, TantivyDocument, Term};
 
+/// The default of [`UpdateOptions::max_inflight_bytes`].
+pub const DEFAULT_INFLIGHT_BYTES: u64 = 512 << 20;
+
 /// The Tantivy files live here, inside the index folder.
 pub(crate) const DATA_DIR: &str = "fetlar-tantivy";
 
@@ -142,9 +145,9 @@ pub struct UpdateOptions {
     pub hidden: bool,
     /// Stack of each reading thread; deeply nested documents recurse (default 128 MB).
     pub stack_bytes: usize,
-    /// Bytes held in memory by all reading threads at once (default 256 MB): for an Office file its expanded
-    /// size (at least the file's own), for other files three times their size. More files wait their turn; a
-    /// file bigger than the whole budget runs alone.
+    /// Memory that the files read at once may take together, by an estimate of each file's peak (default
+    /// 512 MB; see [`estimated_peak`]). The biggest files that fit start first and smaller ones fill the
+    /// rest; a file whose estimate is bigger than the whole budget runs alone.
     pub max_inflight_bytes: u64,
     /// Stop starting new files at this time: what was read is kept (committed and catalogued), and the
     /// files left are read by the next update. `None` (the default) reads everything.
@@ -159,7 +162,7 @@ impl Default for UpdateOptions {
             threads: 0,
             hidden: false,
             stack_bytes: 128 << 20,
-            max_inflight_bytes: 256 << 20,
+            max_inflight_bytes: DEFAULT_INFLIGHT_BYTES,
             stop_at: None,
         }
     }
@@ -576,7 +579,6 @@ impl IndexStore {
                 work.push(c);
             }
         }
-        work.sort_by_key(|c| std::cmp::Reverse(c.size));
 
         // 4. Read them, several at a time.
         let total = work.len();
@@ -595,39 +597,46 @@ impl IndexStore {
         let deferred = AtomicUsize::new(0);
         let reader = self.index.reader()?;
         let searcher = reader.searcher();
-        let budget = Budget::new(opts.max_inflight_bytes);
         let ctx = Ctx {
             writer: &writer,
             searcher: &searcher,
             f: &fields,
             opts,
-            budget: &budget,
         };
-        let results: Vec<(String, Outcome)> = pool.install(|| {
-            work.par_iter()
-                .with_max_len(1)
-                .filter_map(|c| {
-                    if opts.stop_at.is_some_and(|t| Instant::now() >= t) {
-                        deferred.fetch_add(1, Ordering::Relaxed);
-                        return None;
-                    }
-                    let old = known.get(c.key.as_str()).copied();
-                    let r = process(c, old, &ctx);
-                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if let Some(p) = progress {
-                        p(n, total);
-                    }
-                    match r {
-                        Ok(o) => Some((c.key.clone(), o)),
-                        Err(e) => {
-                            let mut f = failure.lock().unwrap_or_else(|p| p.into_inner());
-                            f.get_or_insert(e);
-                            None
+        let queue = Queue::new(&work, opts.max_inflight_bytes, &pool);
+        let results: Mutex<Vec<(String, Outcome)>> = Mutex::new(Vec::with_capacity(total));
+        let workers = pool.current_num_threads().max(1);
+        pool.scope(|s| {
+            for _ in 0..workers {
+                s.spawn(|_| {
+                    while let Some(job) = queue.next() {
+                        let c = job.c;
+                        if opts.stop_at.is_some_and(|t| Instant::now() >= t) {
+                            deferred.fetch_add(1 + queue.drain(), Ordering::Relaxed);
+                            continue;
+                        }
+                        let old = known.get(c.key.as_str()).copied();
+                        let r = process(c, old, &ctx);
+                        drop(job);
+                        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                        if let Some(p) = progress {
+                            p(n, total);
+                        }
+                        match r {
+                            Ok(o) => results
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .push((c.key.clone(), o)),
+                            Err(e) => {
+                                let mut f = failure.lock().unwrap_or_else(|p| p.into_inner());
+                                f.get_or_insert(e);
+                            }
                         }
                     }
-                })
-                .collect()
+                });
+            }
         });
+        let results = results.into_inner().unwrap_or_else(|p| p.into_inner());
         if let Some(e) = failure.into_inner().unwrap_or_else(|p| p.into_inner()) {
             return Err(e);
         }
@@ -842,41 +851,126 @@ fn skipped_entry(
     }
 }
 
-/// Limits the number of file bytes held in memory by all reading threads together.
-struct Budget {
+/// A file's peak memory while it is indexed, estimated from its kind and size (for an Office file, the sizes of
+/// its XML parts as its zip directory gives them, without reading it). Measured on large workbooks, documents
+/// and decks: a workbook is read and indexed a sheet at a time, so its biggest sheet counts most, then its
+/// text; a Word body is held whole while it is read; slides are small.
+pub fn estimated_peak(path: &Path, kind: &str, size: u64) -> u64 {
+    const BASE: u64 = 16 << 20;
+    let whole = BASE.saturating_add(size.saturating_mul(4));
+    let Some((xml, largest)) = matches!(kind, "xlsx" | "docx" | "pptx")
+        .then(|| fetlar::unpacked_xml_sizes(path))
+        .flatten()
+    else {
+        return whole;
+    };
+    let est = match kind {
+        "xlsx" => largest.saturating_mul(6).saturating_add(xml / 2),
+        "docx" => largest.saturating_mul(3).saturating_add(xml / 2),
+        _ => xml.saturating_add(largest.saturating_mul(2)),
+    };
+    // The file's own bytes are held while it is read.
+    BASE.saturating_add(size).saturating_add(est)
+}
+
+/// The files to read, handed out to the reading threads by their estimated peak memory: the biggest file that
+/// fits in what is left of the budget goes first, so big files start early and small ones fill the gaps.
+struct Queue<'w> {
+    work: &'w [&'w Candidate],
+    /// Each file's estimate, capped at the whole budget.
+    est: Vec<u64>,
     total: u64,
-    used: Mutex<u64>,
+    state: Mutex<QueueState>,
     freed: Condvar,
 }
 
-struct Held<'a>(&'a Budget, u64);
+struct QueueState {
+    /// Indexes into `work` not started yet, biggest estimate first.
+    pending: std::collections::VecDeque<usize>,
+    used: u64,
+}
 
-impl Budget {
-    fn new(total: u64) -> Budget {
-        Budget {
-            total: total.max(1),
-            used: Mutex::new(0),
+/// A file being read; its share of the budget is given back when it is dropped.
+struct Job<'q, 'w> {
+    c: &'w Candidate,
+    queue: &'q Queue<'w>,
+    charge: u64,
+}
+
+impl Drop for Job<'_, '_> {
+    fn drop(&mut self) {
+        let mut st = self.queue.lock();
+        st.used = st.used.saturating_sub(self.charge);
+        self.queue.freed.notify_all();
+    }
+}
+
+impl<'w> Queue<'w> {
+    fn new(work: &'w [&'w Candidate], total: u64, pool: &rayon::ThreadPool) -> Queue<'w> {
+        let total = total.max(1);
+        let est: Vec<u64> = pool.install(|| {
+            work.par_iter()
+                .map(|c| estimated_peak(&c.path, c.kind, c.size).min(total))
+                .collect()
+        });
+        let mut order: Vec<usize> = (0..work.len()).collect();
+        order.sort_by_key(|&i| {
+            (
+                std::cmp::Reverse(est.get(i).copied().unwrap_or(0)),
+                std::cmp::Reverse(work.get(i).map_or(0, |c| c.size)),
+            )
+        });
+        Queue {
+            work,
+            est,
+            total,
+            state: Mutex::new(QueueState {
+                pending: order.into(),
+                used: 0,
+            }),
             freed: Condvar::new(),
         }
     }
 
-    /// Wait until `n` bytes fit (a file bigger than the whole budget runs alone).
-    fn acquire(&self, n: u64) -> Held<'_> {
-        let n = n.min(self.total);
-        let mut used = self.used.lock().unwrap_or_else(|p| p.into_inner());
-        while *used > 0 && used.saturating_add(n) > self.total {
-            used = self.freed.wait(used).unwrap_or_else(|p| p.into_inner());
-        }
-        *used += n;
-        Held(self, n)
+    fn lock(&self) -> std::sync::MutexGuard<'_, QueueState> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
-}
 
-impl Drop for Held<'_> {
-    fn drop(&mut self) {
-        let mut used = self.0.used.lock().unwrap_or_else(|p| p.into_inner());
-        *used = used.saturating_sub(self.1);
-        self.0.freed.notify_all();
+    /// The next file to read, waiting until one fits; `None` when every file has been handed out. A file whose
+    /// estimate is the whole budget waits until nothing else runs, and nothing new starts before it.
+    fn next(&self) -> Option<Job<'_, 'w>> {
+        let mut st = self.lock();
+        loop {
+            let &head = st.pending.front()?;
+            let est = |i: usize| self.est.get(i).copied().unwrap_or(0);
+            let pick = if est(head) >= self.total {
+                (st.used == 0).then_some(0)
+            } else {
+                let room = self.total - st.used.min(self.total);
+                st.pending.iter().position(|&i| est(i) <= room)
+            };
+            if let Some(at) = pick {
+                let i = st.pending.remove(at)?;
+                let charge = est(i);
+                st.used = st.used.saturating_add(charge);
+                let c = self.work.get(i)?;
+                return Some(Job {
+                    c,
+                    queue: self,
+                    charge,
+                });
+            }
+            st = self.freed.wait(st).unwrap_or_else(|p| p.into_inner());
+        }
+    }
+
+    /// Hand out nothing more (the run is out of time): how many files were still waiting.
+    fn drain(&self) -> usize {
+        let mut st = self.lock();
+        let n = st.pending.len();
+        st.pending.clear();
+        self.freed.notify_all();
+        n
     }
 }
 
@@ -886,7 +980,6 @@ struct Ctx<'a> {
     searcher: &'a Searcher,
     f: &'a Fields,
     opts: &'a UpdateOptions,
-    budget: &'a Budget,
 }
 
 /// Map a reader error to the reason shown in the skipped list.
@@ -1039,12 +1132,6 @@ fn process(c: &Candidate, old: Option<&FileEntry>, ctx: &Ctx<'_>) -> Result<Outc
             ),
         );
     }
-    // Wait for memory: an Office file is held as the XML it expands to; the rest as bytes read plus what the
-    // reader builds from them.
-    let _held = ctx.budget.acquire(match fetlar::unpacked_size(&c.path) {
-        Some(n) => n.max(c.size),
-        None => c.size.saturating_mul(3),
-    });
     let data = match std::fs::read(&c.path) {
         Ok(d) => d,
         Err(e) => return skip(String::new(), SkipReason::Unreadable, e.to_string()),
@@ -1076,43 +1163,68 @@ fn process(c: &Candidate, old: Option<&FileEntry>, ctx: &Ctx<'_>) -> Result<Outc
         deadline: Some(Instant::now() + opts.timeout),
         ..fetlar::Options::default()
     };
-    // A workbook gives its cell addresses in the same pass as its text. Where that pass cannot say what the
-    // addresses would be (a hidden sheet left out, the cell limit near), they are read the long way, with a
-    // share of the time limit of their own, so that this can never make a workbook that reads in time a
-    // skipped one; a failure there only means no addresses.
     let for_cells = matches!(c.kind, "xlsx" | "xls").then(|| data.clone());
     let format = fetlar::InputFormat::from_path(&c.path);
-    let (read, mut sheets) = if c.kind == "xlsx" {
-        match fetlar::cells::read_with_cells(data, format, &ropts) {
-            Ok((d, s)) => (Ok(d), s),
-            Err(e) => (Err(e), None),
+    // A workbook is cut into its locations a sheet at a time while it is read, so that the whole document,
+    // its cells and its locations are never in memory together.
+    let mut data = Some(data);
+    let mut streamed = None;
+    if c.kind == "xlsx" {
+        match extract::workbook_locations(
+            data.take().unwrap_or_default(),
+            &ropts,
+            cells_budget(opts.timeout),
+        ) {
+            Ok(l) => streamed = l,
+            Err(e) => {
+                let (reason, detail) = classify(&e);
+                return skip(fingerprint, reason, detail);
+            }
         }
-    } else {
-        let r = match format {
-            Some(fmt) => fetlar::read_bytes_as(data, fmt, &ropts),
-            None => fetlar::read_bytes(data, &ropts),
-        };
-        (r, None)
-    };
-    let cells_deadline = Instant::now() + cells_budget(opts.timeout);
-    if sheets.is_none() && read.is_ok() {
-        sheets = for_cells.and_then(|d| {
-            let o = fetlar::Options {
-                deadline: Some(cells_deadline),
-                ..ropts
-            };
-            fetlar::cells::read_cells(d, &o).ok()
-        });
     }
-    let doc = match read {
-        Ok(d) => d,
-        Err(e) => {
-            let (reason, detail) = classify(&e);
-            return skip(fingerprint, reason, detail);
+    let locations = match streamed {
+        Some(l) => l,
+        None => {
+            // Read whole: the workbook's cell addresses come from the same pass as its text. Where that pass
+            // cannot say what the addresses would be (a hidden sheet left out, the cell limit near), they are
+            // read the long way, with a share of the time limit of their own, so that this can never make a
+            // workbook that reads in time a skipped one; a failure there only means no addresses.
+            let data = match data.take() {
+                Some(d) => d,
+                None => for_cells.clone().unwrap_or_default(),
+            };
+            let (read, mut sheets) = if c.kind == "xlsx" {
+                match fetlar::cells::read_with_cells(data, format, &ropts) {
+                    Ok((d, s)) => (Ok(d), s),
+                    Err(e) => (Err(e), None),
+                }
+            } else {
+                let r = match format {
+                    Some(fmt) => fetlar::read_bytes_as(data, fmt, &ropts),
+                    None => fetlar::read_bytes(data, &ropts),
+                };
+                (r, None)
+            };
+            let cells_deadline = Instant::now() + cells_budget(opts.timeout);
+            if sheets.is_none() && read.is_ok() {
+                sheets = for_cells.and_then(|d| {
+                    let o = fetlar::Options {
+                        deadline: Some(cells_deadline),
+                        ..ropts
+                    };
+                    fetlar::cells::read_cells(d, &o).ok()
+                });
+            }
+            let doc = match read {
+                Ok(d) => d,
+                Err(e) => {
+                    let (reason, detail) = classify(&e);
+                    return skip(fingerprint, reason, detail);
+                }
+            };
+            extract::locations_with_cells(&doc, sheets.as_deref(), Some(cells_deadline))
         }
     };
-    let locations = extract::locations_with_cells(&doc, sheets.as_deref(), Some(cells_deadline));
-    drop(doc);
     drop_old();
     let n = add_docs(
         writer,

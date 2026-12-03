@@ -1381,7 +1381,8 @@ impl<'p> Xlsx<'p> {
         if let (Some(cells), Some(tee)) = (tee_cells, &self.tee) {
             if let Ok(mut t) = tee.lock() {
                 // Past the cell limit the addresses are read the long way anyway: keep nothing.
-                let seen: u64 = t.sheets.iter().map(|(_, c)| c.len() as u64).sum();
+                let seen: u64 =
+                    t.handed + t.sheets.iter().map(|(_, c)| c.len() as u64).sum::<u64>();
                 if t.unsure || seen + cells.len() as u64 > self.pkg.limits.max_cells {
                     t.unsure = true;
                     t.sheets.clear();
@@ -1743,13 +1744,38 @@ impl<'p> Xlsx<'p> {
 
     /// Pages, and warnings (cells cut off at the limit). `wb` is the parsed main part.
     pub fn pages(mut self, wb: &roxmltree::Document) -> Result<(Vec<Page>, Vec<String>)> {
-        self.pages_mut(wb)
+        Ok(self.pages_mut(wb, None)?.unwrap_or_default())
+    }
+
+    /// Like [`Xlsx::pages_with_cells`], but each page is handed to `each` with its sheet's cells as soon as the
+    /// sheet is read, and not kept: the whole workbook is never in memory at once. Needs the cell tee and
+    /// sheets read one after another. `Ok(None)` before any sheet is read when the cells could not be told
+    /// apart by sheet (a hidden sheet left out, two sheets with one name); otherwise the warnings, and whether
+    /// the cells handed over are what `read_cells` gives (false: it would refuse the workbook, which is over
+    /// the cell or formula limit, and every sheet's cells are to be dropped).
+    pub fn pages_each(
+        mut self,
+        wb: &roxmltree::Document,
+        each: &mut dyn FnMut(Page, Option<crate::cells::SheetCells>),
+    ) -> Result<Option<(Vec<String>, bool)>> {
+        if self.parallel || self.marks || self.tee.is_none() {
+            return Ok(None);
+        }
+        let Some((_, warnings)) = self.pages_mut(wb, Some(each))? else {
+            return Ok(None);
+        };
+        let cells = self
+            .tee
+            .take()
+            .and_then(|t| t.into_inner().ok())
+            .is_some_and(|t| !t.unsure);
+        Ok(Some((warnings, cells)))
     }
 
     /// Like [`Xlsx::pages`], and the cells of the sheets as `read_cells` gives them when the read could
     /// keep them (see [`Xlsx::with_cell_tee`]; `None` when it could not, or asked not to).
     pub fn pages_with_cells(mut self, wb: &roxmltree::Document) -> Result<PagesAndCells> {
-        let (pages, warnings) = self.pages_mut(wb)?;
+        let (pages, warnings) = self.pages_mut(wb, None)?.unwrap_or_default();
         let cells = self
             .tee
             .take()
@@ -1758,7 +1784,13 @@ impl<'p> Xlsx<'p> {
         Ok((pages, warnings, cells))
     }
 
-    fn pages_mut(&mut self, wb: &roxmltree::Document) -> Result<(Vec<Page>, Vec<String>)> {
+    /// The pages and warnings; with `each`, every page goes to it instead (see [`Xlsx::pages_each`]), and
+    /// `None` when that cannot be done.
+    fn pages_mut(
+        &mut self,
+        wb: &roxmltree::Document,
+        mut each: Option<&mut dyn FnMut(Page, Option<crate::cells::SheetCells>)>,
+    ) -> Result<Option<(Vec<Page>, Vec<String>)>> {
         self.load()?;
         let root = wb.root_element();
         self.date1904 = child(root, S, "workbookPr")
@@ -1826,16 +1858,54 @@ impl<'p> Xlsx<'p> {
                 self.pkg.limits.max_pages
             )));
         }
+        if each.is_some() {
+            let unsure = self
+                .tee
+                .as_ref()
+                .and_then(|t| t.lock().ok().map(|t| t.unsure))
+                .unwrap_or(true);
+            let mut names = std::collections::HashSet::new();
+            if unsure || !entries.iter().all(|(n, _)| names.insert(n.as_str())) {
+                return Ok(None);
+            }
+        }
         let max = self.pkg.limits.max_cells as i64;
         // Sheets read at once that can be used as they are, then the rest one sheet after another.
-        let mut outs = self.sheets_at_once(&entries)?;
+        let mut outs = if each.is_some() {
+            Vec::new()
+        } else {
+            self.sheets_at_once(&entries)?
+        };
         let mut cells_left = max - outs.iter().map(|(_, used)| used).sum::<i64>();
         let mut cut_before = false;
-        for (name, part) in entries.get(outs.len()..).unwrap_or_default() {
+        let mut handed = 0usize;
+        let mut sheet_warnings = Vec::new();
+        for (i, (name, part)) in entries.iter().enumerate().skip(outs.len()) {
             let out =
                 self.sheet_blocks(name, part, &mut Budget::Left(&mut cells_left), cut_before)?;
             // Only the first sheet that reaches the cell limit says so.
             cut_before |= out.1.is_some();
+            if let Some(f) = each.as_mut() {
+                let (blocks, warning) = out;
+                sheet_warnings.extend(warning);
+                let cells = self
+                    .tee
+                    .as_ref()
+                    .and_then(|t| t.lock().ok())
+                    .and_then(|mut t| t.take_sheet(i, name, &self.pkg.limits));
+                if let Some(blocks) = blocks {
+                    handed += 1;
+                    f(
+                        Page {
+                            number: handed,
+                            title: Some(name.clone()),
+                            blocks,
+                        },
+                        cells,
+                    );
+                }
+                continue;
+            }
             outs.push((out, 0));
         }
         let mut pages = Vec::new();
@@ -1866,7 +1936,8 @@ impl<'p> Xlsx<'p> {
                 });
             }
         }
-        Ok((pages, warnings))
+        warnings.extend(sheet_warnings);
+        Ok(Some((pages, warnings)))
     }
 
     /// The first sheets of a large workbook, read at once (a sheet per thread), with the cells each took:

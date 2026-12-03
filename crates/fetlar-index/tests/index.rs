@@ -1509,3 +1509,118 @@ fn an_old_xls_hit_says_which_cell_matched() {
     let cell = hit.cell.as_ref().expect("an .xls hit has a cell");
     assert_eq!(cell.reference, "Budget!C14");
 }
+
+/// A workbook cut into locations a sheet at a time while it is read gives exactly the locations of the whole
+/// read (text, then cells from the same pass or the long way): with addresses, past the cell limit (no
+/// addresses at all), with a table title that has a line break, and with a hidden sheet (not read this way).
+mod by_sheet {
+    use super::*;
+    use fetlar::{cells, Options};
+    use fetlar_index::extract::{locations_with_cells, workbook_locations, Location};
+
+    fn whole(data: Vec<u8>, o: &Options) -> Vec<Location> {
+        let (doc, mut sheets) = cells::read_with_cells(data.clone(), None, o).unwrap();
+        if sheets.is_none() {
+            sheets = cells::read_cells(data, o).ok();
+        }
+        locations_with_cells(&doc, sheets.as_deref(), None)
+    }
+
+    fn streamed(data: Vec<u8>, o: &Options) -> Option<Vec<Location>> {
+        workbook_locations(data, o, std::time::Duration::from_secs(3600)).unwrap()
+    }
+
+    fn off() -> Options {
+        Options {
+            parallel: false,
+            ..Options::default()
+        }
+    }
+
+    const ROWS: &[&[&str]] = &[
+        &["Item", "Cost", "Note"],
+        &["Laptops", "1200", "needle one"],
+        &["", "", ""],
+        &["Phones", "800", "needle\ntwo"],
+    ];
+
+    #[test]
+    fn same_locations_as_the_whole_read() {
+        let titled: &[&[&str]] = &[&["Line one\nline two"], &[""], &["A", "B"], &["1", "2"]];
+        let data = xlsx(&[
+            ("Data", false, ROWS),
+            ("Titled", false, titled),
+            ("Empty", false, &[]),
+        ]);
+        let a = streamed(data.clone(), &off()).expect("read a sheet at a time");
+        assert_eq!(a, whole(data.clone(), &off()));
+        assert!(a.iter().any(|l| l.cells.is_some()));
+        // At the cell limit: the text stops there, and the sheets read keep their addresses.
+        let mut small = off();
+        small.limits.max_cells = 9;
+        let a = streamed(data.clone(), &small).expect("read a sheet at a time");
+        assert_eq!(a, whole(data, &small));
+        // Over it once cells that only hold a formula count too: the long way refuses the workbook, so no
+        // sheet has addresses, the first one included.
+        let mut w = XlsxWriter::new(Vec::new(), XlsxOptions::default()).unwrap();
+        w.add_sheet("Data", SheetOptions::new()).unwrap();
+        for r in ROWS {
+            w.write_cells(r.iter().map(|c| Cell::Text(c))).unwrap();
+        }
+        w.add_sheet("Sums", SheetOptions::new()).unwrap();
+        for _ in 0..4 {
+            let f = Cell::Formula {
+                formula: "1+1",
+                cached: fetlar::write::Cached::None,
+            };
+            w.write_cells([Cell::Text("x"), f]).unwrap();
+        }
+        let data = w.finish().unwrap();
+        small.limits.max_cells = 11;
+        let a = streamed(data.clone(), &small).expect("read a sheet at a time");
+        assert_eq!(a, whole(data.clone(), &small));
+        assert!(
+            !a.is_empty() && a.iter().all(|l| l.cells.is_none()),
+            "{a:#?}"
+        );
+        let a = streamed(data.clone(), &off()).expect("read a sheet at a time");
+        assert_eq!(a, whole(data, &off()));
+        assert!(a[0].cells.is_some(), "{a:#?}");
+    }
+
+    #[test]
+    fn a_hidden_sheet_is_read_whole() {
+        let data = xlsx(&[("Data", false, ROWS), ("Gone", true, ROWS)]);
+        assert!(streamed(data.clone(), &off()).is_none());
+        let all = Options {
+            hidden: true,
+            ..off()
+        };
+        assert_eq!(streamed(data.clone(), &all).unwrap(), whole(data, &all));
+    }
+
+    /// Every workbook in a folder (`FETLAR_BY_SHEET_DIR`), when it is set.
+    #[test]
+    fn folder_of_workbooks() {
+        let Some(dir) = std::env::var_os("FETLAR_BY_SHEET_DIR") else {
+            return;
+        };
+        let (mut checked, mut whole_read) = (0, 0);
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("xlsx") {
+                continue;
+            }
+            let data = std::fs::read(&p).unwrap();
+            let Ok(want) = std::panic::catch_unwind(|| whole(data.clone(), &off())) else {
+                continue;
+            };
+            match streamed(data, &off()) {
+                Some(got) => assert!(got == want, "{}", p.display()),
+                None => whole_read += 1,
+            }
+            checked += 1;
+        }
+        eprintln!("{checked} workbooks compared, {whole_read} read whole");
+    }
+}
