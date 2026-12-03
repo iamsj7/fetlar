@@ -27,6 +27,7 @@ pub mod normalize;
 pub mod numfmt;
 mod pkg;
 mod pptx;
+mod pptx_marks;
 pub mod preview;
 pub mod render;
 mod render_marks;

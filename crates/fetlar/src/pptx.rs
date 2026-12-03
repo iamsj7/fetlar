@@ -7,10 +7,12 @@ use crate::images::Images;
 use crate::lists::fmt_num;
 use crate::model::{table_with_spans, Block, Kind, Page, Seg, Span};
 use crate::pkg::{parse_xml, Package, Rels, A, A14, C, DGM, MC, P, R};
+use crate::pptx_marks::{self as pm, Authors, RunStyle, Theme};
 use crate::util::{has_text, int_or, rtl_text, rtl_text_of, safe_url};
 use crate::xml::{
     attr, child, children, find_desc, is, iter, join_text, kids, math_text, path, text, Node,
 };
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -79,6 +81,13 @@ pub struct Pptx<'p> {
     hidden: bool,
     marks: bool,
     diagrams: crate::DiagramMode,
+    /// Theme of the slide being read, and those of the masters seen (`Options::marks`).
+    theme: Rc<Theme>,
+    themes: HashMap<String, Rc<Theme>>,
+    authors: Authors,
+    /// Comments labelled so far in the file, and marks still allowed.
+    comment_total: usize,
+    mark_budget: Cell<usize>,
 }
 
 impl<'p> Pptx<'p> {
@@ -99,6 +108,11 @@ impl<'p> Pptx<'p> {
             hidden: opts.hidden,
             marks: opts.marks,
             diagrams: opts.diagrams,
+            theme: Rc::new(Theme::default()),
+            themes: HashMap::new(),
+            authors: Authors::default(),
+            comment_total: 0,
+            mark_budget: Cell::new(pm::MAX_MARKS),
         }
     }
 
@@ -178,6 +192,7 @@ impl<'p> Pptx<'p> {
             let mut rtl = ppr.and_then(|e| e.attribute("rtl")).map(|v| v == "1");
             let mut segs: Vec<Seg> = Vec::new();
             let mut math_at: Vec<usize> = Vec::new();
+            let mut styles: Vec<Option<RunStyle>> = Vec::new();
             for r in kids(p) {
                 if is(r, A, "r") || is(r, A, "fld") {
                     let t = child(r, A, "t").map(text).unwrap_or("");
@@ -194,8 +209,14 @@ impl<'p> Pptx<'p> {
                         }
                     }
                     segs.push((t.to_string(), link));
+                    styles.push(
+                        self.marks
+                            .then(|| child(r, A, "rPr").map(|rpr| self.theme.run_style(rpr)))
+                            .flatten(),
+                    );
                 } else if is(r, A, "br") {
                     segs.push(("\n".into(), None));
+                    styles.push(None);
                 } else if is(r, A14, "m") {
                     // An equation in the text (Office Math): its runs as a reader sees them.
                     let eq = if self.marks {
@@ -204,6 +225,7 @@ impl<'p> Pptx<'p> {
                         math_text(r)
                     };
                     segs.push((eq, None));
+                    styles.push(None);
                     math_at.push(segs.len() - 1);
                 }
             }
@@ -235,8 +257,22 @@ impl<'p> Pptx<'p> {
             if rtl.is_none() {
                 rtl = Some(rtl_text(&txt));
             }
+            let marks = if self.marks {
+                let mut budget = self.mark_budget.get();
+                let m = pm::run_marks(&segs, &styles, &mut budget);
+                self.mark_budget.set(budget);
+                m
+            } else {
+                Vec::new()
+            };
+            let with_marks = |mut b: Block| {
+                b.marks.clone_from(&marks);
+                b
+            };
             if matches!(ph_type, Some("title" | "ctrTitle")) {
-                out.push(Block::from_segs(Kind::Heading, segs, rtl).with_level(1));
+                out.push(with_marks(
+                    Block::from_segs(Kind::Heading, segs, rtl).with_level(1),
+                ));
                 continue;
             }
             let bu_none = ppr.is_some_and(|e| child(e, A, "buNone").is_some());
@@ -261,11 +297,15 @@ impl<'p> Pptx<'p> {
                     .saturating_add(1);
                 counters.insert(lvl, n);
                 let label = pattern.replacen("{}", &fmt_num(n, fmt), 1);
-                out.push(Block::from_segs(Kind::ListItem, segs, rtl).list(lvl, true, Some(label)));
+                out.push(with_marks(
+                    Block::from_segs(Kind::ListItem, segs, rtl).list(lvl, true, Some(label)),
+                ));
             } else if bulleted {
-                out.push(Block::from_segs(Kind::ListItem, segs, rtl).list(lvl, false, None));
+                out.push(with_marks(
+                    Block::from_segs(Kind::ListItem, segs, rtl).list(lvl, false, None),
+                ));
             } else {
-                out.push(Block::from_segs(Kind::Paragraph, segs, rtl));
+                out.push(with_marks(Block::from_segs(Kind::Paragraph, segs, rtl)));
             }
         }
         out
@@ -442,7 +482,7 @@ impl<'p> Pptx<'p> {
                 (0, 0)
             };
             let (x, y) = apply(xf, pos.0 as f64, pos.1 as f64);
-            let blocks = if is_sp {
+            let mut blocks = if is_sp {
                 let is_txbox = path(sh, &[(P, "nvSpPr"), (P, "cNvSpPr")])
                     .is_some_and(|c| c.attribute("txBox") == Some("1"));
                 match child(sh, P, "txBody") {
@@ -461,6 +501,13 @@ impl<'p> Pptx<'p> {
                     .into_iter()
                     .collect()
             };
+            if self.marks && is_sp {
+                if let Some(fill) = self.theme.shape_fill(sh) {
+                    for b in blocks.iter_mut().filter(|b| has_text(&b.text)) {
+                        b.marks.push(pm::fill_mark(b, &fill));
+                    }
+                }
+            }
             if !blocks.is_empty() {
                 items.push(Item {
                     key: sh.id().get_usize(),
@@ -624,6 +671,9 @@ impl<'p> Pptx<'p> {
                 self.pkg.limits.max_pages
             )));
         }
+        if self.marks {
+            self.authors = Authors::load(self.pkg, &main);
+        }
         let mut pages = Vec::new();
         for (n, part) in slides.iter().enumerate() {
             self.pkg.check_time()?;
@@ -641,7 +691,20 @@ impl<'p> Pptx<'p> {
                 Some(l) => self.pkg.rel_of_type(l, "slideMaster")?,
                 None => None,
             };
+            if self.marks {
+                let key = master.clone().unwrap_or_default();
+                let theme = match self.themes.get(&key) {
+                    Some(t) => t.clone(),
+                    None => {
+                        let t = Rc::new(Theme::load(self.pkg, master.as_deref()));
+                        self.themes.insert(key, t.clone());
+                        t
+                    }
+                };
+                self.theme = theme;
+            }
             let mut items: Vec<Item> = Vec::new();
+            let mut comment_blocks: Vec<Block> = Vec::new();
             if let Some(tree) = path(sld.root_element(), &[(P, "cSld"), (P, "spTree")]) {
                 self.shapes(
                     tree,
@@ -654,6 +717,32 @@ impl<'p> Pptx<'p> {
                 );
                 if self.diagrams != crate::DiagramMode::Off {
                     self.diagrams_on(tree, slide_w, slide_h, &mut items);
+                }
+                if self.marks {
+                    for (block, key) in pm::read_comments(
+                        self.pkg,
+                        part,
+                        tree,
+                        &self.authors,
+                        &mut self.comment_total,
+                    ) {
+                        // The comment's mark sits at the end of the text of the shape it is on.
+                        let target = key.and_then(|k| {
+                            items.iter_mut().find(|it| it.key == k).and_then(|it| {
+                                it.blocks.iter_mut().rev().find(|b| has_text(&b.text))
+                            })
+                        });
+                        if let (Some(b), Some(label)) = (target, &block.label) {
+                            let end = b.text.chars().count();
+                            b.marks.push(crate::model::TextMark {
+                                start: end,
+                                end,
+                                comment: Some(label.clone()),
+                                ..crate::model::TextMark::default()
+                            });
+                        }
+                        comment_blocks.push(block);
+                    }
                 }
             }
             // Reading order: title first; then rows (shapes whose tops are close), each row left to right
@@ -763,6 +852,7 @@ impl<'p> Pptx<'p> {
                     }
                 }
             }
+            blocks.extend(comment_blocks);
             pages.push(Page {
                 number: n + 1,
                 title: None,
