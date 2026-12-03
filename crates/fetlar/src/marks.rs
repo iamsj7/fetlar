@@ -189,29 +189,31 @@ impl Serialize for CellMark {
         let mut m = s.serialize_map(None)?;
         m.serialize_entry("row", &self.row)?;
         m.serialize_entry("col", &self.col)?;
-        if let Some(v) = &self.fill {
-            m.serialize_entry("fill", v)?;
-            if let Some(n) = color_name(v) {
+        if let Some(v) = self.fill {
+            let v = v.hex();
+            m.serialize_entry("fill", &*v)?;
+            if let Some(n) = color_name(&v) {
                 m.serialize_entry("fill_name", &n)?;
             }
         }
-        if let Some(v) = &self.color {
-            m.serialize_entry("color", v)?;
-            if let Some(n) = color_name(v) {
+        if let Some(v) = self.color {
+            let v = v.hex();
+            m.serialize_entry("color", &*v)?;
+            if let Some(n) = color_name(&v) {
                 m.serialize_entry("color_name", &n)?;
             }
         }
-        if let Some(v) = &self.rule {
+        if let Some(v) = self.rule() {
             m.serialize_entry("rule", v)?;
         }
-        if let Some(v) = &self.link {
+        if let Some(v) = self.link() {
             m.serialize_entry("link", v)?;
         }
-        if !self.comments.is_empty() {
-            m.serialize_entry("comments", &self.comments)?;
+        if !self.comments().is_empty() {
+            m.serialize_entry("comments", self.comments())?;
         }
-        if !self.marks.is_empty() {
-            m.serialize_entry("marks", &self.marks)?;
+        if !self.marks().is_empty() {
+            m.serialize_entry("marks", self.marks())?;
         }
         m.end()
     }

@@ -171,11 +171,14 @@ pub struct SheetGrid {
 /// A cell seen while a workbook is read for its text, with what `grids` would have made of it
 /// (`Xlsx::with_cell_tee`).
 pub(super) struct TeeCell {
-    pub row: i64,
-    pub col: i64,
+    /// 1-based row and column; None when they do not fit a u32 (the cell is left out). 56 bytes a cell:
+    /// a workbook read for the index keeps every cell here until the read ends.
+    pub at: Option<(u32, u32)>,
     pub value: String,
-    /// Formula text without `=`, and whether it is a shared formula; `None`: the cell has no formula element.
-    pub formula: Option<(String, bool)>,
+    /// Formula text without `=`; `None`: the cell has no formula element.
+    pub formula: Option<Box<str>>,
+    /// The formula is a shared one.
+    pub shared: bool,
 }
 
 /// The cells of the sheets read so far, in order, and what is needed to tell whether they are what `grids`
@@ -207,11 +210,11 @@ impl TeeOut {
         for (name, cells) in self.sheets {
             let mut by_pos: std::collections::BTreeMap<(u32, u32), String> = Default::default();
             for c in cells {
-                let (Ok(r), Ok(col)) = (u32::try_from(c.row + 1), u32::try_from(c.col + 1)) else {
+                let Some((r, col)) = c.at else {
                     continue;
                 };
                 let has_formula = match &c.formula {
-                    Some((text, _)) if !text.is_empty() => {
+                    Some(text) if !text.is_empty() => {
                         if text.len() > 4 * MAX_FORMULA_CHARS
                             || text.chars().count() > MAX_FORMULA_CHARS
                         {
@@ -221,7 +224,7 @@ impl TeeOut {
                         formula_bytes = formula_bytes.checked_sub(rel.len() as u64)?;
                         true
                     }
-                    Some((_, true)) => true,
+                    Some(_) if c.shared => true,
                     _ => false,
                 };
                 if has_formula || has_text(&c.value) {

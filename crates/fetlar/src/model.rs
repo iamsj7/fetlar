@@ -161,15 +161,100 @@ impl TextMark {
     }
 }
 
+/// An RRGGBB colour, kept in four bytes (an `Option<Rgb>` is four bytes too). It shows and serializes as the six
+/// upper-case hex digits Fetlar has always given ("FF0000").
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Rgb(std::num::NonZeroU32);
+
+/// The six hex digits of an [`Rgb`], on the stack: derefs to `&str`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RgbHex([u8; 6]);
+
+impl std::ops::Deref for RgbHex {
+    type Target = str;
+    fn deref(&self) -> &str {
+        // Only ASCII hex digits are ever written into it.
+        std::str::from_utf8(&self.0).unwrap_or_default()
+    }
+}
+
+impl Rgb {
+    /// Bit 24 marks the value as present, so that it is never zero (black is `0x000000`).
+    const SET: u32 = 1 << 24;
+
+    /// The colour `0xRRGGBB` (bits above the low 24 are ignored).
+    pub fn new(rgb: u32) -> Rgb {
+        let v = (rgb & 0x00FF_FFFF) | Self::SET;
+        // `v` has bit 24 set: never zero.
+        Rgb(std::num::NonZeroU32::new(v).unwrap_or(std::num::NonZeroU32::MIN))
+    }
+
+    /// Six hex digits ("ff0000" or "FF0000"); None for anything else.
+    pub fn parse(hex: &str) -> Option<Rgb> {
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        u32::from_str_radix(hex, 16).ok().map(Rgb::new)
+    }
+
+    /// The colour as `0xRRGGBB`.
+    pub fn value(self) -> u32 {
+        self.0.get() & 0x00FF_FFFF
+    }
+
+    /// The colour as six upper-case hex digits, without allocating.
+    pub fn hex(self) -> RgbHex {
+        const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+        let v = self.value();
+        let mut out = [b'0'; 6];
+        for (i, slot) in out.iter_mut().enumerate() {
+            let shift = 20 - 4 * i;
+            *slot = DIGITS
+                .get(((v >> shift) & 0xF) as usize)
+                .copied()
+                .unwrap_or(b'0');
+        }
+        RgbHex(out)
+    }
+}
+
+impl std::fmt::Display for Rgb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.hex())
+    }
+}
+
+impl std::fmt::Debug for Rgb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Rgb({})", &*self.hex())
+    }
+}
+
+impl Serialize for Rgb {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.hex())
+    }
+}
+
 /// What a table cell carries beyond its text. Rows and columns are 0-based, in the block's `rows`.
+///
+/// A large sheet read with marks has a cell mark for every filled cell, so the mark is kept small: the colours are
+/// four bytes each and what few cells carry (a link, comments, a rule, marked text) sits behind one pointer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CellMark {
     pub row: usize,
     pub col: usize,
-    /// Cell fill as RRGGBB.
-    pub fill: Option<String>,
-    /// Text colour as RRGGBB.
-    pub color: Option<String>,
+    /// Cell fill.
+    pub fill: Option<Rgb>,
+    /// Text colour.
+    pub color: Option<Rgb>,
+    /// Links, comments, rules and marked text: None when the cell has none of them.
+    pub more: Option<Box<CellMore>>,
+}
+
+/// The rarer things a [`CellMark`] carries.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CellMore {
     pub link: Option<String>,
     /// Labels of comments on the cell.
     pub comments: Vec<String>,
@@ -181,15 +266,51 @@ pub struct CellMark {
     pub formula: Option<String>,
 }
 
+impl CellMore {
+    fn is_blank(&self) -> bool {
+        self.link.is_none()
+            && self.comments.is_empty()
+            && self.rule.is_none()
+            && self.marks.is_empty()
+    }
+}
+
 impl CellMark {
+    /// The cell's link target.
+    pub fn link(&self) -> Option<&str> {
+        self.more.as_ref().and_then(|m| m.link.as_deref())
+    }
+
+    /// Labels of comments on the cell.
+    pub fn comments(&self) -> &[String] {
+        self.more.as_ref().map_or(&[], |m| &m.comments)
+    }
+
+    /// The conditional formatting rule that gives the fill or colour now.
+    pub fn rule(&self) -> Option<&str> {
+        self.more.as_ref().and_then(|m| m.rule.as_deref())
+    }
+
+    /// Marks on the cell's text.
+    pub fn marks(&self) -> &[TextMark] {
+        self.more.as_ref().map_or(&[], |m| &m.marks)
+    }
+
+    /// The cell's formula (only while the table is built).
+    pub fn formula(&self) -> Option<&str> {
+        self.more.as_ref().and_then(|m| m.formula.as_deref())
+    }
+
+    /// The rarer fields, made when first needed.
+    pub fn more_mut(&mut self) -> &mut CellMore {
+        self.more.get_or_insert_with(Box::default)
+    }
+
     /// Whether the cell carries nothing but (maybe) a formula.
     fn is_blank(&self) -> bool {
         self.fill.is_none()
             && self.color.is_none()
-            && self.link.is_none()
-            && self.comments.is_empty()
-            && self.rule.is_none()
-            && self.marks.is_empty()
+            && self.more.as_ref().is_none_or(|m| m.is_blank())
     }
 }
 
@@ -588,7 +709,7 @@ pub fn table_full(
     // One pass over the cells: the rows and columns that hold a formula.
     let mut formula_rows = std::collections::HashSet::new();
     let mut formula_cols = std::collections::HashSet::new();
-    for c in cells.iter().filter(|c| c.formula.is_some()) {
+    for c in cells.iter().filter(|c| c.formula().is_some()) {
         formula_rows.insert(c.row);
         formula_cols.insert(c.col);
     }
@@ -655,14 +776,20 @@ pub fn table_full(
     b.formulas = cell_marks
         .iter_mut()
         .filter_map(|c| {
-            c.formula.take().map(|formula| CellFormula {
+            c.more.as_mut()?.formula.take().map(|formula| CellFormula {
                 row: c.row,
                 col: c.col,
                 formula,
             })
         })
         .collect();
-    cell_marks.retain(|c| !c.is_blank());
+    cell_marks.retain_mut(|c| {
+        // A cell whose only rare field was its formula keeps no box.
+        if c.more.as_ref().is_some_and(|m| m.is_blank()) {
+            c.more = None;
+        }
+        !c.is_blank()
+    });
     b.cell_marks = cell_marks;
     b.rtl = rtl;
     Some(b)
@@ -972,6 +1099,27 @@ impl Serialize for Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rgb_keeps_the_six_digits_in_four_bytes() {
+        for hex in ["000000", "FFFFFF", "FF0000", "00B050", "0070C0", "ABCDEF"] {
+            let c = Rgb::parse(hex).unwrap();
+            assert_eq!(c.to_string(), hex);
+            assert_eq!(&*c.hex(), hex);
+        }
+        assert_eq!(Rgb::parse("ff00aa").unwrap().to_string(), "FF00AA");
+        assert_eq!(Rgb::new(0x1234_5678).value(), 0x34_5678);
+        for bad in ["", "FFF", "FFFFFFF", "GG0000", "#FF000"] {
+            assert!(Rgb::parse(bad).is_none(), "{bad}");
+        }
+        assert_eq!(
+            serde_json::to_string(&Rgb::new(0xC0)).unwrap(),
+            "\"0000C0\""
+        );
+        assert_eq!(std::mem::size_of::<Option<Rgb>>(), 4);
+        // A fill-only cell mark is small: two colours and one pointer past its position.
+        assert!(std::mem::size_of::<CellMark>() <= 32);
+    }
 
     fn rows(r: &[&[&str]]) -> Vec<Vec<String>> {
         r.iter()

@@ -889,10 +889,10 @@ fn mark_summary(p: &fetlar::Page) -> String {
     for b in &p.blocks {
         text_marks(&b.marks);
         for c in &b.cell_marks {
-            text_marks(&c.marks);
+            text_marks(c.marks());
             fills += usize::from(c.fill.is_some());
             colours += usize::from(c.color.is_some());
-            rules += usize::from(c.rule.is_some());
+            rules += usize::from(c.rule().is_some());
         }
         match b.extra.as_deref() {
             Some(Extra::Comment(_)) => comments += 1,

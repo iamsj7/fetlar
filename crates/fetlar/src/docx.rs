@@ -1244,8 +1244,13 @@ impl<'p> Docx<'p> {
                     cell_marks.push(CellMark {
                         row: r,
                         col: c,
-                        fill,
-                        marks: tmarks,
+                        fill: fill.as_deref().and_then(crate::model::Rgb::parse),
+                        more: (!tmarks.is_empty()).then(|| {
+                            Box::new(crate::model::CellMore {
+                                marks: tmarks,
+                                ..Default::default()
+                            })
+                        }),
                         ..CellMark::default()
                     });
                 }
