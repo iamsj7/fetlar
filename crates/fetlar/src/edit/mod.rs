@@ -442,6 +442,35 @@ fn detect(pkg: &Package) -> Result<Kind> {
     Err(invalid("Not an Office document (the main part is empty)"))
 }
 
+/// Whether an Office file holds macros, whatever its name says: a VBA project part (`vbaProject.bin`,
+/// `vbaData.xml`), or `[Content_Types].xml` declaring a macro-enabled main part or a VBA project.
+pub fn has_macros(bytes: &[u8]) -> Result<bool> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes))
+        .map_err(|e| invalid(format!("Not a valid Office file ({e})")))?;
+    let mut types: Option<String> = None;
+    for name in z.file_names().filter_map(|n| n.ok()) {
+        let low = name.to_ascii_lowercase();
+        let file = low.rsplit('/').next().unwrap_or("");
+        if file.starts_with("vbaproject") || file.starts_with("vbadata") {
+            return Ok(true);
+        }
+        if low == "[content_types].xml" {
+            types = Some(name.to_string());
+        }
+    }
+    let Some(types) = types else {
+        return Ok(false);
+    };
+    let mut text = String::new();
+    if let Ok(f) = z.by_name(&types) {
+        // Content types are small; a part far larger than any real one is read only in part.
+        let _ = f.take(4 << 20).read_to_string(&mut text);
+    }
+    let text = text.to_ascii_lowercase();
+    Ok(text.contains("macroenabled") || text.contains("vbaproject"))
+}
+
 /// A signed file is refused unless `force`.
 fn check_signature(bytes: &[u8], opts: &EditOptions) -> Result<()> {
     if opts.force {

@@ -244,3 +244,46 @@ fn mcp_edit_excel_and_formula_check() {
     let (err, text) = s.edit(json!({"path": "b.xlsx", "output": "o3.xlsx", "edits": [{"op": "replace", "find": "a", "with": "b"}]}));
     assert!(err && text.contains("does not apply"), "{text}");
 }
+
+/// A macro-enabled Word package saved under a .docx name: `ct` is its content types, `extra` more parts.
+fn disguised(path: &Path, ct: &str, extra: &[(&str, &[u8])]) {
+    let f = std::fs::File::create(path).unwrap();
+    let mut z = zip::ZipWriter::new(f);
+    let o = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let doc = format!(r#"<w:document xmlns:w="{W}"><w:body>{BODY}</w:body></w:document>"#);
+    let mut parts: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", ct.as_bytes()),
+        ("_rels/.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#),
+        ("word/document.xml", doc.as_bytes()),
+    ];
+    parts.extend_from_slice(extra);
+    for (n, b) in parts {
+        z.start_file(n, o).unwrap();
+        z.write_all(b).unwrap();
+    }
+    z.finish().unwrap();
+}
+
+#[test]
+fn mcp_edit_refuses_macros_under_a_docx_name() {
+    let d = temp_root("disguised");
+    let plain_ct =
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>"#;
+    let macro_ct = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>"#;
+    disguised(&d.join("by-type.docx"), macro_ct, &[]);
+    disguised(
+        &d.join("by-part.docx"),
+        plain_ct,
+        &[("word/vbaProject.bin", b"\xD0\xCF\x11\xE0")],
+    );
+    let mut s = Server::start(&d);
+    for name in ["by-type.docx", "by-part.docx"] {
+        let (err, text) = s.edit(json!({"path": name, "output": "o.docx", "edits": replace_30()}));
+        assert!(err && text.contains("macros"), "{name}: {text}");
+        assert!(!d.join("o.docx").exists());
+    }
+    // An ordinary file is still edited.
+    docx(&d.join("in.docx"), BODY);
+    let (err, text) = s.edit(json!({"path": "in.docx", "output": "o.docx", "edits": replace_30()}));
+    assert!(!err, "{text}");
+}

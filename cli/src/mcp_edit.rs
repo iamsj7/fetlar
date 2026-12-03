@@ -5,7 +5,8 @@
 //!
 //! - The file is read from under the write folders (`FETLAR_MCP_WRITE_ROOTS`, else the working directory)
 //!   through the same no-follow open as pictures: a regular file with one name, `.docx` `.xlsx` or `.pptx`,
-//!   at most `FETLAR_MCP_MAX_INPUT_MB`. Macro-enabled files are refused.
+//!   at most `FETLAR_MCP_MAX_INPUT_MB`. Macro-enabled files are refused, by name and by content (a VBA
+//!   project part or a macro-enabled content type).
 //! - The output follows the rules of `write_office_file` (`resolve_output`, the held output folder, no
 //!   replacing without `overwrite`) and is the same kind as the input.
 //! - Word edits are tracked changes unless `track` is false, and the author is "AI (Fetlar)" unless given,
@@ -171,6 +172,12 @@ pub fn call(args: &Value, budget: &Budget) -> Result<String, String> {
     })?;
     if !inside(&canon, &wroots) || ext_of(&canon) != ext_in {
         return Err(missing());
+    }
+    // A macro-enabled package keeps its macros under any name: look inside, not only at the extension.
+    if fetlar::edit::has_macros(&bytes).map_err(|e| crate::safe(&e.to_string()))? {
+        return Err(format!(
+            "the file holds macros (a VBA project), although it is named .{ext_in}; macro files are not edited by this tool. Save a copy without macros."
+        ));
     }
     let kind = ext_in.as_str();
 
