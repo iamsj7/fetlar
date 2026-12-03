@@ -455,33 +455,97 @@ fn detect(pkg: &Package) -> Result<Kind> {
     Err(invalid("Not an Office document (the main part is empty)"))
 }
 
+/// The largest content types or relationships part [`has_macros`] reads; a larger one counts as macros.
+const MACRO_CHECK_PART: u64 = 16 * 1024 * 1024;
+/// The most bytes of such parts [`has_macros`] reads in all; past it the file counts as macros.
+const MACRO_CHECK_TOTAL: u64 = 64 * 1024 * 1024;
+
 /// Whether an Office file holds macros, whatever its name says: a VBA project part (`vbaProject.bin`,
-/// `vbaData.xml`), or `[Content_Types].xml` declaring a macro-enabled main part or a VBA project.
+/// `vbaData.xml`), a content type (`Default` or `Override` in `[Content_Types].xml`) for a VBA project or a
+/// macro-enabled main part, or a relationship of the VBA project type. It fails closed: a package that is
+/// not a zip, has no content types, or has a content types or relationships part that cannot be read,
+/// decoded or parsed, or is too large to check, counts as holding macros.
 pub fn has_macros(bytes: &[u8]) -> Result<bool> {
     use std::io::Read;
-    let mut z = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|e| invalid(format!("Not a valid Office file ({e})")))?;
+    let Ok(mut z) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+        return Ok(true);
+    };
     let mut types: Option<String> = None;
-    for name in z.file_names().filter_map(|n| n.ok()) {
+    let mut rels: Vec<String> = Vec::new();
+    for name in z.file_names() {
+        let Ok(name) = name else {
+            return Ok(true);
+        };
         let low = name.to_ascii_lowercase();
-        let file = low.rsplit('/').next().unwrap_or("");
+        let file = low.rsplit(['/', '\\']).next().unwrap_or("");
         if file.starts_with("vbaproject") || file.starts_with("vbadata") {
             return Ok(true);
         }
         if low == "[content_types].xml" {
+            if types.is_some() {
+                return Ok(true);
+            }
             types = Some(name.to_string());
+        } else if low.ends_with(".rels") {
+            rels.push(name.to_string());
         }
     }
     let Some(types) = types else {
-        return Ok(false);
+        return Ok(true);
     };
-    let mut text = String::new();
-    if let Ok(f) = z.by_name(&types) {
-        // Content types are small; a part far larger than any real one is read only in part.
-        let _ = f.take(4 << 20).read_to_string(&mut text);
+    let mut budget = MACRO_CHECK_TOTAL;
+    // The part as text, or None when it cannot be read, decoded or is too large.
+    let mut read = |z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str| -> Option<String> {
+        let f = z.by_name(name).ok()?;
+        if f.size() > MACRO_CHECK_PART || f.size() > budget {
+            return None;
+        }
+        let mut buf = Vec::new();
+        f.take(MACRO_CHECK_PART + 1).read_to_end(&mut buf).ok()?;
+        let len = buf.len() as u64;
+        if len > MACRO_CHECK_PART || len > budget {
+            return None;
+        }
+        budget -= len;
+        let body = buf.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&buf);
+        String::from_utf8(body.to_vec()).ok()
+    };
+    let Some(text) = read(&mut z, &types) else {
+        return Ok(true);
+    };
+    let Ok(doc) = crate::pkg::parse_xml(&text) else {
+        return Ok(true);
+    };
+    let macro_type = |t: &str| {
+        let t = t.to_ascii_lowercase();
+        t.contains("vbaproject") || t.contains("macroenabled")
+    };
+    if doc
+        .descendants()
+        .filter(|n| n.is_element() && matches!(n.tag_name().name(), "Default" | "Override"))
+        .any(|n| n.attribute("ContentType").is_some_and(macro_type))
+    {
+        return Ok(true);
     }
-    let text = text.to_ascii_lowercase();
-    Ok(text.contains("macroenabled") || text.contains("vbaproject"))
+    for r in rels {
+        let Some(text) = read(&mut z, &r) else {
+            return Ok(true);
+        };
+        let Ok(doc) = crate::pkg::parse_xml(&text) else {
+            return Ok(true);
+        };
+        if doc
+            .descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "Relationship")
+            .any(|n| {
+                n.attribute("Type")
+                    .is_some_and(|t| t.to_ascii_lowercase().contains("vbaproject"))
+            })
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// A signed file is refused unless `force`.

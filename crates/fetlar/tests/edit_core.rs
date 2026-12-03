@@ -199,3 +199,75 @@ fn characters_xml_cannot_hold_are_refused() {
     let xml = part(&out, "word/document.xml");
     assert!(roxmltree::Document::parse(&xml).is_ok());
 }
+
+/// A zip of raw parts (no content types added).
+fn raw_zip(parts: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, body) in parts {
+            z.start_file(*name, o).unwrap();
+            z.write_all(body).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+#[test]
+fn macro_check_looks_inside_and_fails_closed() {
+    use fetlar::edit::has_macros;
+    let ct = |inner: &str| {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>{inner}</Types>"#
+        )
+    };
+    let rels = rels(&[rel("r1", "officeDocument", "word/document.xml")]);
+    let doc = format!(r#"<w:document xmlns:w="{W}"><w:body/></w:document>"#);
+    let with = |types: &[u8], extra: &[(&str, &[u8])]| {
+        let mut parts: Vec<(&str, &[u8])> = vec![
+            ("[Content_Types].xml", types),
+            ("_rels/.rels", rels.as_bytes()),
+            ("word/document.xml", doc.as_bytes()),
+        ];
+        parts.extend_from_slice(extra);
+        raw_zip(&parts)
+    };
+    let plain = ct(
+        r#"<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>"#,
+    );
+    assert!(!has_macros(&with(plain.as_bytes(), &[])).unwrap());
+    // Macro-enabled main part, a VBA default, and the same written with character references.
+    for inner in [
+        r#"<Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/>"#,
+        r#"<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>"#,
+        r#"<Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.&#109;acro&#x45;nabled.main+xml"/>"#,
+    ] {
+        assert!(
+            has_macros(&with(ct(inner).as_bytes(), &[])).unwrap(),
+            "{inner}"
+        );
+    }
+    // A VBA project part under any case, even with no content types at all.
+    assert!(has_macros(&raw_zip(&[("word/VBAPROJECT.BIN", b"x")])).unwrap());
+    assert!(has_macros(&with(plain.as_bytes(), &[("word/vbaProject.bin", b"x")])).unwrap());
+    // A relationship of the VBA project type.
+    let vba_rel = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="v" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="macros.bin"/></Relationships>"#;
+    assert!(has_macros(&with(
+        plain.as_bytes(),
+        &[("word/_rels/document.xml.rels", vba_rel.as_bytes())]
+    ))
+    .unwrap());
+    // Fails closed: no content types, not UTF-8, not XML, too large, not a zip.
+    assert!(has_macros(&raw_zip(&[("word/document.xml", doc.as_bytes())])).unwrap());
+    let mut latin = plain.clone().into_bytes();
+    latin.push(0xFF);
+    assert!(has_macros(&with(&latin, &[])).unwrap());
+    assert!(has_macros(&with(b"<Types><Default", &[])).unwrap());
+    let big = ct(&" ".repeat(17 * 1024 * 1024));
+    assert!(has_macros(&with(big.as_bytes(), &[])).unwrap());
+    assert!(has_macros(b"not a zip").unwrap());
+}
