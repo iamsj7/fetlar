@@ -960,6 +960,7 @@ pub(crate) fn grids(buf: &[u8], opts: &Options) -> Result<Vec<crate::xlsx::Sheet
                 );
             }
         }
+        cells.finish();
         out.push(SheetGrid {
             name: sh.name.clone(),
             state: match sh.state {

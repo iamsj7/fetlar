@@ -76,11 +76,15 @@ pub struct GridCell {
 }
 
 /// The cells of a sheet, ordered by (row, column), both 1-based. A flat `Vec`: the sheet parser delivers
-/// cells in row order, so an insert is a push; a cell out of order is placed by binary search, and a second
-/// cell at the same address replaces the first (as a map would).
+/// cells in row order, so an insert is a push. A cell out of order is pushed too and the whole list is
+/// sorted once by [`Cells::finish`] (a sort per cell would make a sheet written bottom to top quadratic);
+/// a later cell at an address replaces an earlier one (as a map would). Whoever inserts calls `finish`
+/// before the cells are read.
 #[derive(Clone, Debug, Default)]
 pub struct Cells {
     items: Vec<((u32, u32), GridCell)>,
+    /// A cell was pushed out of order: `finish` has to sort.
+    unsorted: bool,
 }
 
 impl Cells {
@@ -97,21 +101,36 @@ impl Cells {
     }
 
     pub fn insert(&mut self, key: (u32, u32), cell: GridCell) {
-        match self.items.last() {
-            None => self.items.push((key, cell)),
-            Some((last, _)) if *last < key => self.items.push((key, cell)),
-            _ => match self.items.binary_search_by(|(k, _)| k.cmp(&key)) {
-                Ok(i) => {
-                    if let Some(slot) = self.items.get_mut(i) {
-                        slot.1 = cell;
-                    }
-                }
-                Err(i) => self.items.insert(i, (key, cell)),
-            },
+        match self.items.last_mut() {
+            Some((last, slot)) if *last == key => *slot = cell,
+            Some((last, _)) if *last > key => {
+                self.unsorted = true;
+                self.items.push((key, cell));
+            }
+            _ => self.items.push((key, cell)),
         }
     }
 
+    /// Puts cells inserted out of order in place, once, keeping the last cell given for each address.
+    pub fn finish(&mut self) {
+        if !self.unsorted {
+            return;
+        }
+        self.unsorted = false;
+        // Stable: cells at one address stay in the order they came, and the last one is kept.
+        self.items.sort_by_key(|(k, _)| *k);
+        self.items.dedup_by(|later, kept| {
+            if later.0 == kept.0 {
+                std::mem::swap(&mut later.1, &mut kept.1);
+                true
+            } else {
+                false
+            }
+        });
+    }
+
     pub fn get(&self, key: &(u32, u32)) -> Option<&GridCell> {
+        debug_assert!(!self.unsorted, "Cells read before finish");
         self.items
             .binary_search_by(|(k, _)| k.cmp(key))
             .ok()
@@ -121,11 +140,13 @@ impl Cells {
 
     /// Every cell, in row then column order.
     pub fn iter(&self) -> impl Iterator<Item = (&(u32, u32), &GridCell)> {
+        debug_assert!(!self.unsorted, "Cells read before finish");
         self.items.iter().map(|(k, v)| (k, v))
     }
 
     /// The cells of one row.
     pub fn row(&self, row: u32) -> impl Iterator<Item = (&(u32, u32), &GridCell)> {
+        debug_assert!(!self.unsorted, "Cells read before finish");
         let from = self.items.partition_point(|(k, _)| k.0 < row);
         let to = self.items.partition_point(|(k, _)| k.0 <= row);
         self.items
@@ -137,6 +158,7 @@ impl Cells {
 
     /// The last row that has a cell (0 when empty).
     pub fn last_row(&self) -> u32 {
+        debug_assert!(!self.unsorted, "Cells read before finish");
         self.items.last().map_or(0, |(k, _)| k.0)
     }
 }
@@ -145,6 +167,7 @@ impl IntoIterator for Cells {
     type Item = ((u32, u32), GridCell);
     type IntoIter = std::vec::IntoIter<((u32, u32), GridCell)>;
     fn into_iter(self) -> Self::IntoIter {
+        debug_assert!(!self.unsorted, "Cells read before finish");
         self.items.into_iter()
     }
 }
@@ -156,6 +179,7 @@ impl<'a> IntoIterator for &'a Cells {
         fn(&'a ((u32, u32), GridCell)) -> (&'a (u32, u32), &'a GridCell),
     >;
     fn into_iter(self) -> Self::IntoIter {
+        debug_assert!(!self.unsorted, "Cells read before finish");
         self.items.iter().map(|(k, v)| (k, v))
     }
 }
@@ -488,6 +512,7 @@ impl<'p> GridReader<'p> {
                 )));
             }
         }
+        cells.finish();
         Ok(SheetGrid { name, state, cells })
     }
 }
@@ -863,6 +888,27 @@ mod tests {
     }
 
     #[test]
+    fn cells_written_bottom_to_top_are_not_quadratic() {
+        // A sheet whose rows run from the last to the first, with interleaved columns: each cell arrives
+        // before every cell already held. One insert at a time into place was O(n^2) (minutes here).
+        let n = 200_000u32;
+        let start = std::time::Instant::now();
+        let mut c = Cells::new();
+        for r in (1..=n).rev() {
+            c.insert((r, 2), cell("b"));
+            c.insert((r, 1), cell("a"));
+        }
+        c.insert((5, 1), cell("A"));
+        c.finish();
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(c.len(), 2 * n as usize);
+        assert_eq!(c.last_row(), n);
+        assert_eq!(c.get(&(5, 1)).map(|g| g.value.as_str()), Some("A"));
+        let keys: Vec<_> = c.iter().take(3).map(|(k, _)| *k).collect();
+        assert_eq!(keys, [(1, 1), (1, 2), (2, 1)]);
+    }
+
+    #[test]
     fn cells_out_of_order_are_sorted_and_a_repeat_replaces() {
         let mut c = Cells::new();
         for (k, v) in [
@@ -874,6 +920,7 @@ mod tests {
         ] {
             c.insert(k, cell(v));
         }
+        c.finish();
         let all: Vec<_> = c.iter().map(|(k, v)| (*k, v.value.as_str())).collect();
         assert_eq!(
             all,

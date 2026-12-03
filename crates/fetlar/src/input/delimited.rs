@@ -299,6 +299,7 @@ pub(super) fn grid(
             );
         }
     }
+    cells.finish();
     Ok(Some((
         kind,
         crate::xlsx::SheetGrid {

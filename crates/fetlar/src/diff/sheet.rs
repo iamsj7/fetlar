@@ -488,6 +488,7 @@ mod tests {
                 },
             );
         }
+        cells.finish();
         SheetGrid {
             name: "S".into(),
             state: SheetState::Visible,
