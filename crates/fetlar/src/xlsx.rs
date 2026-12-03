@@ -11,7 +11,7 @@ use crate::pkg::{group, parse_xml, Package, Rels, A, C, R, S, XDR};
 use crate::util::{has_text, int_or, rtl_text, strip};
 use crate::xml::{attr, child, children, find_desc, is, iter, join_text, kids, text};
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::name::ResolveResult;
+use quick_xml::name::{NamespaceResolver, ResolveResult};
 use quick_xml::reader::NsReader;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
@@ -100,9 +100,16 @@ enum Budget<'a> {
         over: &'a AtomicBool,
         /// Cells this sheet took.
         mine: i64,
+        /// Cells taken but not yet added to `taken` (added every [`BUDGET_BATCH`] cells and when the sheet
+        /// ends, so that the threads do not contend for one counter on every cell).
+        pending: i64,
         stopped: bool,
     },
 }
+
+/// Cells a sheet read at once with others counts before it adds them to the shared count.
+#[cfg_attr(not(feature = "parallel"), allow(dead_code))]
+const BUDGET_BATCH: i64 = 1024;
 
 impl Budget<'_> {
     /// Take one cell; false when it is over the limit.
@@ -115,19 +122,34 @@ impl Budget<'_> {
                 **left -= 1;
                 true
             }
-            Budget::Shared {
-                taken,
-                max,
-                over,
-                mine,
-                ..
-            } => {
+            Budget::Shared { mine, pending, .. } => {
                 // Never cut here: the sheet stops instead (see `stop`) and is read again in order.
                 *mine += 1;
-                if taken.fetch_add(1, Ordering::Relaxed) >= *max {
-                    over.store(true, Ordering::Relaxed);
+                *pending += 1;
+                if *pending >= BUDGET_BATCH {
+                    self.settle();
                 }
                 true
+            }
+        }
+    }
+
+    /// Adds the cells counted locally to the shared count, raising `over` when the sheets together are past
+    /// the limit (as counting each cell would: the count only grows).
+    fn settle(&mut self) {
+        if let Budget::Shared {
+            taken,
+            max,
+            over,
+            pending,
+            ..
+        } = self
+        {
+            if *pending > 0 {
+                if taken.fetch_add(*pending, Ordering::Relaxed) + *pending > *max {
+                    over.store(true, Ordering::Relaxed);
+                }
+                *pending = 0;
             }
         }
     }
@@ -147,13 +169,36 @@ impl Budget<'_> {
                 max,
                 over,
                 mine,
+                pending,
                 ..
             } => {
                 *mine += n;
+                let n = n + std::mem::take(pending);
                 if taken.fetch_add(n, Ordering::Relaxed) + n > *max {
                     over.store(true, Ordering::Relaxed);
                 }
                 true
+            }
+        }
+    }
+
+    /// Where the count stands, for [`Budget::rewind`].
+    fn mark(&self) -> i64 {
+        match self {
+            Budget::Left(left) => **left,
+            Budget::Shared { mine, .. } => *mine,
+        }
+    }
+
+    /// Gives back what was taken since `mark` (a sheet that is read again). A spurious `over` or `stopped`
+    /// only means that sheets are read again in order, which counts exactly.
+    fn rewind(&mut self, mark: i64) {
+        self.settle();
+        match self {
+            Budget::Left(left) => **left = mark,
+            Budget::Shared { taken, mine, .. } => {
+                taken.fetch_sub(*mine - mark, Ordering::Relaxed);
+                *mine = mark;
             }
         }
     }
@@ -172,6 +217,133 @@ impl Budget<'_> {
                 *stopped = *stopped || taken.load(Ordering::Relaxed) > max.saturating_mul(2);
                 *stopped
             }
+        }
+    }
+}
+
+/// A sheet's XML events, from text in memory or from a stream, with the namespace bindings in effect.
+trait Events {
+    fn next_event(
+        &mut self,
+    ) -> std::result::Result<(&NamespaceResolver, Event<'_>), quick_xml::Error>;
+}
+
+/// Events borrowed from text in memory.
+struct SliceEvents<'a>(NsReader<&'a [u8]>);
+
+impl Events for SliceEvents<'_> {
+    fn next_event(
+        &mut self,
+    ) -> std::result::Result<(&NamespaceResolver, Event<'_>), quick_xml::Error> {
+        let ev = self.0.read_event()?;
+        Ok((self.0.resolver(), ev))
+    }
+}
+
+/// Events read from a stream, each copied into `buf`.
+struct BufEvents<R> {
+    reader: NsReader<R>,
+    buf: Vec<u8>,
+}
+
+impl<R: std::io::BufRead> Events for BufEvents<R> {
+    fn next_event(
+        &mut self,
+    ) -> std::result::Result<(&NamespaceResolver, Event<'_>), quick_xml::Error> {
+        self.buf.clear();
+        let ev = self.reader.read_event_into(&mut self.buf)?;
+        Ok((self.reader.resolver(), ev))
+    }
+}
+
+/// Whether elements are in the SpreadsheetML namespace, remembered for unprefixed names while no namespace
+/// declaration comes or goes (they are rare inside a sheet; looking the default namespace up for every
+/// element is not free).
+#[derive(Default)]
+struct NsCache {
+    /// Stack depths of the open elements that carry an `xmlns` attribute.
+    decl_depths: Vec<usize>,
+    /// The answer for unprefixed names, valid until a declaration comes or goes.
+    unprefixed: Option<bool>,
+}
+
+impl NsCache {
+    /// For a start or empty tag at stack depth `depth` (before it is pushed).
+    fn in_s(
+        &mut self,
+        resolver: &NamespaceResolver,
+        e: &BytesStart,
+        depth: usize,
+        empty: bool,
+    ) -> bool {
+        let declares = memchr::memmem::find(e.attributes_raw().as_bytes(), b"xmlns").is_some();
+        if declares {
+            self.unprefixed = None;
+            if !empty {
+                self.decl_depths.push(depth);
+            }
+        }
+        let name = e.name();
+        let prefixed = name.prefix().is_some();
+        if !prefixed && !declares {
+            if let Some(known) = self.unprefixed {
+                return known;
+            }
+        }
+        let (ns, _) = resolver.resolve_element(name);
+        let known = matches!(ns, ResolveResult::Bound(n) if n.as_ref() == S);
+        if !prefixed && !declares {
+            self.unprefixed = Some(known);
+        }
+        known
+    }
+
+    /// For an end tag, with the stack depth after its element is popped.
+    fn end(&mut self, depth: usize) {
+        if self.decl_depths.last() == Some(&depth) {
+            self.decl_depths.pop();
+            self.unprefixed = None;
+        }
+    }
+}
+
+/// What reading a sheet's XML collects.
+struct Scan {
+    grid: FxHashMap<i64, Vec<(i64, String)>>,
+    hidden_rows: FxHashSet<i64>,
+    hidden_cols: FxHashSet<i64>,
+    rtl: bool,
+    next_row: i64,
+    stack: Vec<El>,
+    /// (index, hidden, next column)
+    row: Option<(i64, bool, i64)>,
+    cell: Cell,
+    merges: Vec<(i64, i64, i64, i64)>,
+    cut: bool,
+    raw_formulas: Vec<RawFormula>,
+    msink: Option<MarkSink>,
+    /// The cells with their addresses, kept when the workbook asks for them (`with_cell_tee`).
+    tee_cells: Option<Vec<TeeCell>>,
+}
+
+impl Scan {
+    fn new(msink: Option<MarkSink>, tee: bool) -> Scan {
+        let mut cell = Cell::default();
+        cell.reset();
+        Scan {
+            grid: FxHashMap::default(),
+            hidden_rows: FxHashSet::default(),
+            hidden_cols: FxHashSet::default(),
+            rtl: false,
+            next_row: 0,
+            stack: Vec::with_capacity(16),
+            row: None,
+            cell,
+            merges: Vec::new(),
+            cut: false,
+            raw_formulas: Vec::new(),
+            msink,
+            tee_cells: tee.then(Vec::new),
         }
     }
 }
@@ -355,8 +527,79 @@ fn attr_value<'a>(a: &quick_xml::events::attributes::Attribute<'a>) -> Cow<'a, s
     }
 }
 
+/// Up to [`PlainAttrs::MAX`] attributes of a start tag, each `key="value"` or `key='value'` with a value that
+/// needs no decoding (no `&`, tab or line break), read without quick-xml's attribute iterator. For such tags the
+/// pairs are exactly what that iterator gives (keys and raw values, in order); anything else (more attributes,
+/// a value to decode, a key without a value) is left to the iterator.
+struct PlainAttrs<'a> {
+    pairs: [(&'a str, &'a str); PlainAttrs::MAX],
+    len: usize,
+}
+
+impl<'a> PlainAttrs<'a> {
+    const MAX: usize = 8;
+
+    fn of(e: &'a BytesStart) -> Option<PlainAttrs<'a>> {
+        let raw = e.attributes_raw();
+        let b = raw.as_bytes();
+        let ws = |c: u8| matches!(c, b' ' | b'\r' | b'\n' | b'\t');
+        let mut out = PlainAttrs {
+            pairs: [("", ""); PlainAttrs::MAX],
+            len: 0,
+        };
+        let mut i = 0;
+        loop {
+            while b.get(i).is_some_and(|&c| ws(c)) {
+                i += 1;
+            }
+            if i >= b.len() {
+                return Some(out);
+            }
+            let k0 = i;
+            while b.get(i).is_some_and(|&c| c != b'=' && !ws(c)) {
+                i += 1;
+            }
+            let k1 = i;
+            while b.get(i).is_some_and(|&c| ws(c)) {
+                i += 1;
+            }
+            if b.get(i) != Some(&b'=') {
+                return None;
+            }
+            i += 1;
+            while b.get(i).is_some_and(|&c| ws(c)) {
+                i += 1;
+            }
+            let q = *b.get(i).filter(|&&c| c == b'"' || c == b'\'')?;
+            let v0 = i + 1;
+            let v1 = v0 + memchr::memchr(q, b.get(v0..)?)?;
+            let value = raw.get(v0..v1)?;
+            if value
+                .bytes()
+                .any(|c| c == b'&' || c == b'\t' || c == b'\n' || c == b'\r')
+            {
+                return None;
+            }
+            let slot = out.pairs.get_mut(out.len)?;
+            *slot = (raw.get(k0..k1)?, value);
+            out.len += 1;
+            i = v1 + 1;
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&'a str, &'a str)> + '_ {
+        self.pairs.iter().take(self.len).copied()
+    }
+}
+
 /// Unprefixed attribute value.
 fn attr_of<'a>(e: &'a BytesStart, name: &str) -> Option<Cow<'a, str>> {
+    if let Some(plain) = PlainAttrs::of(e) {
+        return plain
+            .iter()
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| Cow::Borrowed(v));
+    }
     for a in e.attributes().with_checks(false).flatten() {
         if a.key.as_ref() == name {
             return Some(attr_value(&a));
@@ -418,6 +661,8 @@ struct Cell {
     /// The cell's `cm` attribute is set (dynamic array).
     cm: bool,
     f_done: bool,
+    /// Cells kept in the last row read: the room a new row starts with (rows are mostly alike).
+    row_hint: usize,
 }
 
 impl Cell {
@@ -608,55 +853,29 @@ impl<'p> Xlsx<'p> {
         self.sheet_with(part, name, budget, None)
     }
 
-    /// Like `sheet`; with a sink, each cell (with its formula) goes to it instead of the rows, which stay empty.
-    fn sheet_with(
+    /// Reads a sheet's XML into `st`; true when the sheet stopped early (`Budget::stop`).
+    fn scan<E: Events>(
         &self,
-        part: &str,
-        sheet_name: &str,
+        events: &mut E,
+        st: &mut Scan,
         budget: &mut Budget,
-        mut sink: Option<&mut dyn FnMut(CellOut)>,
-    ) -> Result<SheetRows> {
-        let src = self.pkg.text(part)?;
+        sink: &mut Option<&mut dyn FnMut(CellOut)>,
+    ) -> Result<bool> {
         let bad = |e: quick_xml::Error| invalid(format!("Malformed XML in the Office file ({e})"));
-        let mut reader = NsReader::from_str(&src);
-        let mut grid: FxHashMap<i64, Vec<(i64, String)>> = FxHashMap::default();
-        let mut hidden_rows: FxHashSet<i64> = FxHashSet::default();
-        let mut hidden_cols: FxHashSet<i64> = FxHashSet::default();
-        let mut rtl = false;
-        let mut next_row = 0i64;
-        let mut stack: Vec<El> = Vec::with_capacity(16);
-        let mut row: Option<(i64, bool, i64)> = None; // (index, hidden, next column)
-        let mut cell = Cell::default();
-        cell.reset();
-        let mut merges: Vec<(i64, i64, i64, i64)> = Vec::new();
-        let mut cut = false;
-        let mut raw_formulas: Vec<RawFormula> = Vec::new();
-        let mut tee_cells: Option<Vec<TeeCell>> =
-            (sink.is_none() && self.tee.is_some()).then(Vec::new);
-        let s_ns = S;
-        let mut msink: Option<MarkSink> = (self.marks && sink.is_none()).then(|| MarkSink {
-            cells: FxHashMap::default(),
-            raw: FxHashMap::default(),
-            want_raw: src.contains("<conditionalFormatting") || src.contains("<dataValidation"),
-            raw_full: false,
-            links: Vec::new(),
-            dvs: Vec::new(),
-            cfs: Vec::new(),
-            cf_sqref: String::new(),
-        });
+        let mut ns_cache = NsCache::default();
         loop {
             if self.pkg.over_time() {
                 return Err(timeout());
             }
             if budget.stop() {
-                return Ok((Vec::new(), Vec::new(), false, false, SheetExtra::default()));
+                return Ok(true);
             }
-            let (ns, ev) = reader.read_resolved_event().map_err(bad)?;
-            let in_s = matches!(ns, ResolveResult::Bound(n) if n.as_ref() == s_ns);
+            let (resolver, ev) = events.next_event().map_err(bad)?;
             match ev {
                 Event::Start(ref e) | Event::Empty(ref e) => {
                     let empty = matches!(ev, Event::Empty(_));
-                    let parent = stack.last().copied();
+                    let in_s = ns_cache.in_s(resolver, e, st.stack.len(), empty);
+                    let parent = st.stack.last().copied();
                     let local = e.local_name();
                     let kind = if !in_s {
                         El::Other
@@ -665,70 +884,80 @@ impl<'p> Xlsx<'p> {
                             "row" => {
                                 let r = attr_of(e, "r")
                                     .filter(|v| !v.is_empty())
-                                    .map(|v| int_or(Some(&v), next_row + 1))
-                                    .unwrap_or(next_row + 1)
+                                    .map(|v| int_or(Some(&v), st.next_row + 1))
+                                    .unwrap_or(st.next_row + 1)
                                     - 1;
-                                next_row = r + 1;
+                                st.next_row = r + 1;
                                 let hidden =
                                     !self.hidden && truthy(attr_of(e, "hidden").as_deref());
                                 if hidden {
-                                    hidden_rows.insert(r);
+                                    st.hidden_rows.insert(r);
                                 }
-                                row = Some((r, hidden, 0));
+                                st.row = Some((r, hidden, 0));
                                 El::Row
                             }
                             "c" if parent == Some(El::Row) => {
-                                cell.reset();
-                                for a in e.attributes().with_checks(false).flatten() {
-                                    match a.key.as_ref() {
-                                        "r" => cell.col = cell_col(attr_value(&a).as_bytes()),
-                                        "t" => {
-                                            cell.t = match attr_value(&a).as_ref() {
-                                                "s" => CellType::Shared,
-                                                "b" => CellType::Bool,
-                                                "str" | "e" | "d" => CellType::Raw,
-                                                "inlineStr" => CellType::Inline,
-                                                _ => CellType::Number,
-                                            }
+                                st.cell.reset();
+                                let cell = &mut st.cell;
+                                let mut set = |key: &str, v: &str| match key {
+                                    "r" => cell.col = cell_col(v.as_bytes()),
+                                    "t" => {
+                                        cell.t = match v {
+                                            "s" => CellType::Shared,
+                                            "b" => CellType::Bool,
+                                            "str" | "e" | "d" => CellType::Raw,
+                                            "inlineStr" => CellType::Inline,
+                                            _ => CellType::Number,
                                         }
-                                        "cm" => cell.cm = true,
-                                        "s" => {
-                                            let v = attr_value(&a);
-                                            cell.s = if !v.is_empty()
-                                                && v.bytes().all(|b| b.is_ascii_digit())
-                                            {
-                                                v.parse().ok()
-                                            } else {
-                                                None
-                                            };
+                                    }
+                                    "cm" => cell.cm = true,
+                                    "s" => {
+                                        cell.s = if !v.is_empty()
+                                            && v.bytes().all(|b| b.is_ascii_digit())
+                                        {
+                                            v.parse().ok()
+                                        } else {
+                                            None
+                                        };
+                                    }
+                                    _ => {}
+                                };
+                                match PlainAttrs::of(e) {
+                                    Some(plain) => {
+                                        for (k, v) in plain.iter() {
+                                            set(k, v);
                                         }
-                                        _ => {}
+                                    }
+                                    None => {
+                                        for a in e.attributes().with_checks(false).flatten() {
+                                            set(a.key.as_ref(), &attr_value(&a));
+                                        }
                                     }
                                 }
                                 El::Cell
                             }
-                            "f" if (sink.is_some() || self.formulas || tee_cells.is_some())
+                            "f" if (sink.is_some() || self.formulas || st.tee_cells.is_some())
                                 && parent == Some(El::Cell)
-                                && !cell.f_done =>
+                                && !st.cell.f_done =>
                             {
-                                cell.has_f = true;
-                                cell.f_si = if attr_of(e, "t").as_deref() == Some("shared") {
+                                st.cell.has_f = true;
+                                st.cell.f_si = if attr_of(e, "t").as_deref() == Some("shared") {
                                     attr_of(e, "si").map(|v| v.into_owned())
                                 } else {
                                     None
                                 };
-                                cell.f_array = attr_of(e, "t").as_deref() == Some("array");
+                                st.cell.f_array = attr_of(e, "t").as_deref() == Some("array");
                                 El::F
                             }
-                            "v" if parent == Some(El::Cell) && !cell.v_done => {
-                                cell.has_v = true;
+                            "v" if parent == Some(El::Cell) && !st.cell.v_done => {
+                                st.cell.has_v = true;
                                 El::V
                             }
-                            "is" if parent == Some(El::Cell) && !cell.is_done => {
-                                cell.has_is = true;
+                            "is" if parent == Some(El::Cell) && !st.cell.is_done => {
+                                st.cell.has_is = true;
                                 El::Is
                             }
-                            "t" if stack.contains(&El::Is) => El::T,
+                            "t" if st.stack.contains(&El::Is) => El::T,
                             "col" => {
                                 if !self.hidden && truthy(attr_of(e, "hidden").as_deref()) {
                                     // Excel has 16,384 columns; anything outside is clamped.
@@ -737,25 +966,26 @@ impl<'p> Xlsx<'p> {
                                     let hi =
                                         int_or(attr_of(e, "max").as_deref(), 1).clamp(1, 16384);
                                     if lo <= hi {
-                                        hidden_cols.extend(lo - 1..hi);
+                                        st.hidden_cols.extend(lo - 1..hi);
                                     }
                                 }
                                 El::Other
                             }
                             "mergeCell" => {
                                 if let Some(m) = attr_of(e, "ref").as_deref().and_then(merge_ref) {
-                                    if merges.len() < MAX_MERGES {
-                                        merges.push(m);
+                                    if st.merges.len() < MAX_MERGES {
+                                        st.merges.push(m);
                                     }
                                 }
                                 El::Other
                             }
                             "sheetView" => {
-                                rtl = truthy(attr_of(e, "rightToLeft").as_deref());
+                                st.rtl = truthy(attr_of(e, "rightToLeft").as_deref());
                                 El::Other
                             }
-                            "hyperlink" if msink.is_some() => {
-                                if let (Some(ms), Some(range)) = (msink.as_mut(), attr_of(e, "ref"))
+                            "hyperlink" if st.msink.is_some() => {
+                                if let (Some(ms), Some(range)) =
+                                    (st.msink.as_mut(), attr_of(e, "ref"))
                                 {
                                     let mut rid = None;
                                     for a in e.attributes().with_checks(false).flatten() {
@@ -775,8 +1005,8 @@ impl<'p> Xlsx<'p> {
                                 }
                                 El::Other
                             }
-                            "dataValidation" if msink.is_some() => {
-                                if let Some(ms) = msink.as_mut() {
+                            "dataValidation" if st.msink.is_some() => {
+                                if let Some(ms) = st.msink.as_mut() {
                                     let get = |k: &str| {
                                         attr_of(e, k).map(Cow::into_owned).unwrap_or_default()
                                     };
@@ -794,16 +1024,16 @@ impl<'p> Xlsx<'p> {
                             }
                             "formula1" if parent == Some(El::Dv) => El::DvF1,
                             "formula2" if parent == Some(El::Dv) => El::DvF2,
-                            "conditionalFormatting" if msink.is_some() => {
-                                if let Some(ms) = msink.as_mut() {
+                            "conditionalFormatting" if st.msink.is_some() => {
+                                if let Some(ms) = st.msink.as_mut() {
                                     ms.cf_sqref = attr_of(e, "sqref")
                                         .map(Cow::into_owned)
                                         .unwrap_or_default();
                                 }
                                 El::Other
                             }
-                            "cfRule" if msink.is_some() => {
-                                if let Some(ms) = msink.as_mut() {
+                            "cfRule" if st.msink.is_some() => {
+                                if let Some(ms) = st.msink.as_mut() {
                                     let get = |k: &str| {
                                         attr_of(e, k).map(Cow::into_owned).unwrap_or_default()
                                     };
@@ -822,7 +1052,7 @@ impl<'p> Xlsx<'p> {
                                 El::CfRule
                             }
                             "formula" if parent == Some(El::CfRule) => {
-                                if let Some(r) = msink.as_mut().and_then(|m| m.cfs.last_mut()) {
+                                if let Some(r) = st.msink.as_mut().and_then(|m| m.cfs.last_mut()) {
                                     r.formulas.push(String::new());
                                 }
                                 El::CfF
@@ -833,57 +1063,59 @@ impl<'p> Xlsx<'p> {
                     if empty {
                         self.close(
                             kind,
-                            &mut row,
-                            &mut cell,
-                            &mut grid,
+                            &mut st.row,
+                            &mut st.cell,
+                            &mut st.grid,
                             budget,
                             (
-                                &hidden_cols,
-                                tee_cells.as_mut(),
-                                &mut sink,
-                                &mut cut,
-                                &mut msink,
-                                &mut raw_formulas,
+                                &st.hidden_cols,
+                                st.tee_cells.as_mut(),
+                                &mut *sink,
+                                &mut st.cut,
+                                &mut st.msink,
+                                &mut st.raw_formulas,
                             ),
                         );
                     } else {
-                        stack.push(kind);
+                        st.stack.push(kind);
                     }
                 }
                 Event::End(_) => {
-                    if let Some(kind) = stack.pop() {
+                    let popped = st.stack.pop();
+                    ns_cache.end(st.stack.len());
+                    if let Some(kind) = popped {
                         self.close(
                             kind,
-                            &mut row,
-                            &mut cell,
-                            &mut grid,
+                            &mut st.row,
+                            &mut st.cell,
+                            &mut st.grid,
                             budget,
                             (
-                                &hidden_cols,
-                                tee_cells.as_mut(),
-                                &mut sink,
-                                &mut cut,
-                                &mut msink,
-                                &mut raw_formulas,
+                                &st.hidden_cols,
+                                st.tee_cells.as_mut(),
+                                &mut *sink,
+                                &mut st.cut,
+                                &mut st.msink,
+                                &mut st.raw_formulas,
                             ),
                         );
                     }
                 }
-                Event::Text(t) => match stack.last() {
-                    Some(El::V) => cell.v.push_str(&t.xml10_content()),
-                    Some(El::T) => cell.is.push_str(&t.xml10_content()),
-                    Some(El::F) => cell.f.push_str(&t.xml10_content()),
+                Event::Text(t) => match st.stack.last() {
+                    Some(El::V) => st.cell.v.push_str(&t.xml10_content()),
+                    Some(El::T) => st.cell.is.push_str(&t.xml10_content()),
+                    Some(El::F) => st.cell.f.push_str(&t.xml10_content()),
                     Some(k @ (El::DvF1 | El::DvF2 | El::CfF)) => {
-                        sink_text(&mut msink, *k, &t.xml10_content());
+                        sink_text(&mut st.msink, *k, &t.xml10_content());
                     }
                     _ => {}
                 },
-                Event::CData(t) => match stack.last() {
-                    Some(El::V) => cell.v.push_str(&t.xml10_content()),
-                    Some(El::T) => cell.is.push_str(&t.xml10_content()),
-                    Some(El::F) => cell.f.push_str(&t.xml10_content()),
+                Event::CData(t) => match st.stack.last() {
+                    Some(El::V) => st.cell.v.push_str(&t.xml10_content()),
+                    Some(El::T) => st.cell.is.push_str(&t.xml10_content()),
+                    Some(El::F) => st.cell.f.push_str(&t.xml10_content()),
                     Some(k @ (El::DvF1 | El::DvF2 | El::CfF)) => {
-                        sink_text(&mut msink, *k, &t.xml10_content());
+                        sink_text(&mut st.msink, *k, &t.xml10_content());
                     }
                     _ => {}
                 },
@@ -906,11 +1138,13 @@ impl<'p> Xlsx<'p> {
                             return Err(invalid(format!("Malformed XML in the Office file ({e})")))
                         }
                     };
-                    match stack.last() {
-                        Some(El::V) => cell.v.push_str(&ch),
-                        Some(El::T) => cell.is.push_str(&ch),
-                        Some(El::F) => cell.f.push_str(&ch),
-                        Some(k @ (El::DvF1 | El::DvF2 | El::CfF)) => sink_text(&mut msink, *k, &ch),
+                    match st.stack.last() {
+                        Some(El::V) => st.cell.v.push_str(&ch),
+                        Some(El::T) => st.cell.is.push_str(&ch),
+                        Some(El::F) => st.cell.f.push_str(&ch),
+                        Some(k @ (El::DvF1 | El::DvF2 | El::CfF)) => {
+                            sink_text(&mut st.msink, *k, &ch)
+                        }
                         _ => {}
                     }
                 }
@@ -923,21 +1157,99 @@ impl<'p> Xlsx<'p> {
                 _ => {}
             }
         }
-        if !stack.is_empty() {
+        if !st.stack.is_empty() {
             return Err(invalid(
                 "Malformed XML in the Office file (unclosed element)",
             ));
         }
-        // Every cell is in `grid` now: the sheet's XML goes before the table is built from it, which keeps the
-        // memory of a large sheet (one per thread when sheets are read at once) to the cells alone.
-        drop(reader);
-        drop(src);
+        Ok(false)
+    }
+
+    /// Like `sheet`; with a sink, each cell (with its formula) goes to it instead of the rows, which stay empty.
+    fn sheet_with(
+        &self,
+        part: &str,
+        sheet_name: &str,
+        budget: &mut Budget,
+        mut sink: Option<&mut dyn FnMut(CellOut)>,
+    ) -> Result<SheetRows> {
+        // A plain read streams the sheet's XML from the zip in chunks; the expanded part is never held whole.
+        // Marks look at the whole text, and with formulas or a sink the read has effects that a second read
+        // (when the part turns out to need the whole-text path) would repeat: those read the text whole.
+        let tee = sink.is_none() && self.tee.is_some();
+        let mut scanned = None;
+        if sink.is_none() && !self.marks && !self.formulas {
+            let mark = budget.mark();
+            let got = self.pkg.stream_xml(part, |r| {
+                let mut st = Scan::new(None, tee);
+                let mut events = BufEvents {
+                    reader: NsReader::from_reader(r),
+                    buf: Vec::with_capacity(1024),
+                };
+                let stopped = self.scan(&mut events, &mut st, budget, &mut sink)?;
+                Ok((st, stopped))
+            })?;
+            match got {
+                Some(done) => scanned = Some(done),
+                // Read again whole: what the streamed read took is given back.
+                None => budget.rewind(mark),
+            }
+        }
+        let (st, stopped) = match scanned {
+            Some(done) => done,
+            None => {
+                let src = self.pkg.text(part)?;
+                let msink: Option<MarkSink> = (self.marks && sink.is_none()).then(|| MarkSink {
+                    cells: FxHashMap::default(),
+                    raw: FxHashMap::default(),
+                    want_raw: src.contains("<conditionalFormatting")
+                        || src.contains("<dataValidation"),
+                    raw_full: false,
+                    links: Vec::new(),
+                    dvs: Vec::new(),
+                    cfs: Vec::new(),
+                    cf_sqref: String::new(),
+                });
+                let mut st = Scan::new(msink, tee);
+                let stopped = self.scan(
+                    &mut SliceEvents(NsReader::from_str(&src)),
+                    &mut st,
+                    budget,
+                    &mut sink,
+                )?;
+                // Every cell is in the grid now: the sheet's XML goes before the table is built from it, which
+                // keeps the memory of a large sheet (one per thread when sheets are read at once) to the cells.
+                drop(src);
+                (st, stopped)
+            }
+        };
+        if stopped {
+            return Ok((Vec::new(), Vec::new(), false, false, SheetExtra::default()));
+        }
+        let Scan {
+            mut grid,
+            hidden_rows,
+            hidden_cols,
+            rtl,
+            merges,
+            cut,
+            raw_formulas,
+            msink,
+            tee_cells,
+            ..
+        } = st;
         self.pkg.check_time()?;
         for r in &hidden_rows {
             grid.remove(r);
         }
         // Later cells in the same position win (like a dict); keep column order.
         for cells in grid.values_mut() {
+            // Most rows are written in column order with no column twice: nothing to do then.
+            if cells.windows(2).all(|w| matches!(w, [a, b] if a.0 < b.0))
+                && (hidden_cols.is_empty() || !cells.iter().any(|(c, _)| hidden_cols.contains(c)))
+            {
+                continue;
+            }
             cells.sort_by_key(|(c, _)| *c); // stable: equal columns keep document order
             let mut out: Vec<(i64, String)> = Vec::with_capacity(cells.len());
             for (c, v) in cells.drain(..) {
@@ -1012,8 +1324,9 @@ impl<'p> Xlsx<'p> {
                 }
             }
             let mut line = vec![String::new(); used.len()];
-            if let Some(cells) = grid.get_mut(&r) {
-                for (c, v) in cells.drain(..) {
+            // The row leaves the grid as it goes into the table: its memory is freed as the table grows.
+            if let Some(cells) = grid.remove(&r) {
+                for (c, v) in cells {
                     if let Some(slot) = pos.get(&c).and_then(|&j| line.get_mut(j)) {
                         *slot = v;
                     }
@@ -1389,10 +1702,17 @@ impl<'p> Xlsx<'p> {
                     if let Some(ms) = msink.as_mut().filter(|_| !val.is_empty()) {
                         ms.cell(&self.looks, *r, cc, cell, &val);
                     }
-                    grid.entry(*r).or_default().push((cc, val));
+                    let hint = cell.row_hint;
+                    grid.entry(*r)
+                        .or_insert_with(|| Vec::with_capacity(hint))
+                        .push((cc, val));
                 }
             }
-            El::Row => *row = None,
+            El::Row => {
+                if let Some(cells) = row.take().and_then(|(r, _, _)| grid.get(&r)) {
+                    cell.row_hint = cells.len();
+                }
+            }
             _ => {}
         }
     }
@@ -1583,9 +1903,11 @@ impl<'p> Xlsx<'p> {
                         max,
                         over: &over,
                         mine: 0,
+                        pending: 0,
                         stopped: false,
                     };
                     let out = self.sheet_blocks(name, part, &mut budget, false);
+                    budget.settle();
                     if let Budget::Shared { mine, stopped, .. } = budget {
                         done.push((i, (out, mine, stopped)));
                     }

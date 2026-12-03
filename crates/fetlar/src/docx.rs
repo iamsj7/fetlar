@@ -1589,6 +1589,7 @@ impl<'p> Docx<'p> {
         let Some(Msg::Head { head, tail }) = msgs.next() else {
             return Err(uncut());
         };
+        let wrap = crate::docx_body::Wrap::new(&head, &tail);
         self.pages_with(|d, out| {
             let mut buf = String::new();
             loop {
@@ -1601,7 +1602,7 @@ impl<'p> Docx<'p> {
                         let piece = src.get(r).ok_or_else(uncut)?;
                         buf.clear();
                         buf.reserve(head.len() + piece.len() + tail.len());
-                        buf.push_str(&head);
+                        wrap.head_for(piece, &mut buf, &|| d.pkg.over_time());
                         buf.push_str(piece);
                         buf.push_str(&tail);
                         let doc = parse_xml(&buf)?;
