@@ -94,3 +94,38 @@ pub fn json(doc: &Document) -> Value {
 pub fn block(doc: &Document, i: usize) -> Value {
     json(doc)["pages"][0]["blocks"][i].clone()
 }
+
+/// A PowerPoint file with one slide per entry; each entry is the inside of the slide's `p:spTree`.
+/// The slide is 12192000 x 6858000 EMU (16:9). Namespaces `p`, `a` and `r` are declared.
+pub fn pptx(slides: &[&str]) -> Vec<u8> {
+    const P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
+    let ids: String = (1..=slides.len())
+        .map(|i| format!(r#"<p:sldId id="{}" r:id="s{i}"/>"#, 255 + i))
+        .collect();
+    let prels: Vec<String> = (1..=slides.len())
+        .map(|i| rel(&format!("s{i}"), "slide", &format!("slides/slide{i}.xml")))
+        .collect();
+    let mut parts: Vec<(String, String)> = vec![
+        (
+            "_rels/.rels".into(),
+            rels(&[rel("r1", "officeDocument", "ppt/presentation.xml")]),
+        ),
+        (
+            "ppt/presentation.xml".into(),
+            format!(
+                r#"<p:presentation xmlns:p="{P}" xmlns:r="{R}"><p:sldIdLst>{ids}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#
+            ),
+        ),
+        ("ppt/_rels/presentation.xml.rels".into(), rels(&prels)),
+    ];
+    for (i, body) in slides.iter().enumerate() {
+        parts.push((
+            format!("ppt/slides/slide{}.xml", i + 1),
+            format!(
+                r#"<p:sld xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{R}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="0" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{body}</p:spTree></p:cSld></p:sld>"#
+            ),
+        ));
+    }
+    let refs: Vec<(&str, String)> = parts.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
+    package(&refs)
+}
