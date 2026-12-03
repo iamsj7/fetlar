@@ -542,6 +542,16 @@ result, and the server keeps serving. Two environment variables set the limits f
 | `FETLAR_MCP_MAX_TEXT_CHARS` | `1000000` | most characters in one cell, paragraph or run (`200000` per value when filling a template, unless set) |
 | `FETLAR_MCP_CSV_GUARD` | on | `off` turns the CSV formula guard off for every write (an operator choice; calls cannot) |
 
+**Render cache.** When `read_office_file` output is too long for one reply, the server keeps the rendered text on
+disk for the rest of the session, so that following `offset` does not read the file again for every part. It is
+plain text, in `$TMPDIR/fetlar-mcp-cache-<uid>/<server pid>-<time>/` (the system temporary folder). The cache is
+private to you: the folders have mode 0700 and belong to your user (a folder that is a link, someone else's or open
+to others is not used), each entry is a file with mode 0600, and all entries together are capped at 512 MB. The
+server deletes its folder when the session ends; if it is killed so that it cannot (for example with `SIGKILL`),
+the next `fetlar mcp` to start deletes it. A file that changes is read again, never served from the cache. Unix
+only: on Windows nothing is cached. If the text of sensitive files must not reach the disk, set `TMPDIR` for the
+server to a folder in memory or on an encrypted volume.
+
 **Writing is confined.** The writing tool assumes the model that calls it may have been prompt-injected:
 - Output goes only under the allowed folders. Symbolic links and `..` are resolved before the check, a
   symbolic link is never followed, devices, pipes and folders are refused, and an existing file is replaced
