@@ -5,6 +5,9 @@
 [![Rust 1.91+](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)
 [![MCP server](https://img.shields.io/badge/MCP-server-black.svg)](#use-with-ai-agents)
+[![npm](https://img.shields.io/npm/v/fetlar.svg?label=npm)](https://www.npmjs.com/package/fetlar)
+[![Homebrew](https://img.shields.io/badge/homebrew-iamsj7%2Ffetlar-orange.svg)](https://github.com/iamsj7/homebrew-fetlar)
+[![Glama](https://glama.ai/mcp/servers/iamsj7/fetlar/badges/score.svg)](https://glama.ai/mcp/servers/iamsj7/fetlar)
 ![Arabic and RTL](https://img.shields.io/badge/Arabic%20%26%20RTL-first--class-success.svg)
 
 **Read Word, Excel and PowerPoint files exactly as their authors see them, from the command line, from Rust, or from any AI agent over MCP.**
@@ -32,8 +35,18 @@ fetlar reports/ -o out/               # every Office file in a folder, on all co
 
 ## Install
 
-Download the binary for your system from [Releases](https://github.com/iamsj7/fetlar/releases) (macOS, Linux and
-Windows; each archive includes the licence notices), unpack it and put `fetlar` on your `PATH`.
+```sh
+curl -fsSL https://fetlar.dev/install.sh | sh        # macOS and Linux
+irm https://fetlar.dev/install.ps1 | iex             # Windows (PowerShell)
+brew install iamsj7/fetlar/fetlar                    # Homebrew (macOS and Linux)
+npm install -g fetlar                                # npm (macOS, Linux and Windows)
+npx -y fetlar report.docx                            # or run it once without installing
+```
+
+Or download the archive for your system from [Releases](https://github.com/iamsj7/fetlar/releases) or
+[fetlar.dev](https://fetlar.dev/download/) (macOS, Linux and Windows; each includes the licence notices), unpack it
+and put `fetlar` on your `PATH`. Homebrew and npm install the same signed builds; update them with
+`brew upgrade fetlar` or `npm update -g fetlar`.
 
 Or build it from source (needs [Rust](https://rustup.rs)):
 
@@ -485,7 +498,9 @@ stdout and offers nine tools:
 | Codex | in `~/.codex/config.toml`: `[mcp_servers.fetlar]` with `command = "fetlar"` and `args = ["mcp"]` |
 | Cursor | in `.cursor/mcp.json`: `"mcpServers": { "fetlar": { "command": "fetlar", "args": ["mcp"] } }` |
 
-Use the full path to `fetlar` if the client does not inherit your shell's `PATH`.
+Use the full path to `fetlar` if the client does not inherit your shell's `PATH`. With Node.js and nothing
+installed, `npx` works in place of `fetlar` in any of these: `claude mcp add --scope user fetlar -- npx -y fetlar mcp`,
+or `"command": "npx", "args": ["-y", "fetlar", "mcp"]`.
 
 Each tool call runs in its own child process, so a file that crashes the reader or keeps it busy costs one error
 result, and the server keeps serving. Two environment variables set the limits for a call:
