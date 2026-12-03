@@ -543,7 +543,11 @@ fn every_chart_type_is_written_with_its_data() {
         let out = dir.join("out.xlsx");
         let o = exe().arg(&out).output().unwrap();
         let md = String::from_utf8_lossy(&o.stdout).into_owned();
-        assert!(md.contains("**T & \\<U\\>**"), "{ty}: {md}");
+        // The chart caption line: `**Chart (<type>): <title>**`.
+        assert!(
+            md.contains("**Chart (") && md.contains("): T & \\<U\\>**"),
+            "{ty}: {md}"
+        );
         if ty == "scatter" {
             assert!(md.contains("| 3 | 9 |"), "{ty}: {md}");
         } else {
