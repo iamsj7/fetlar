@@ -29,7 +29,7 @@ enum Format {
 /// --highlight-xlsx writes a copy of the new spreadsheet with changed cells filled blue, added rows green and a
 /// "Changes" sheet that lists every change (a new .xlsx is patched in place, so formats and formulas stay; an
 /// .xls, CSV or TSV is written anew from its cells: values, formulas and sheet names, no formats or widths).
-/// --report writes the comparison as a Word document (works for every pair). Neither overwrites OLD or NEW.
+/// --report writes the comparison as a Word document (works for every pair); --lang ar writes it in Arabic, right to left. Neither overwrites OLD or NEW.
 ///
 /// Text is compared as stored: Arabic and other right-to-left text is never reordered or normalized.
 #[derive(Parser)]
@@ -72,6 +72,17 @@ struct Args {
     /// Write the comparison as a Word report
     #[arg(long, value_name = "OUT.docx")]
     report: Option<String>,
+
+    /// Language of the --report wording: en (default) or ar (a right-to-left Arabic report)
+    #[arg(long, value_enum, default_value = "en", requires = "report")]
+    lang: ReportLang,
+}
+
+/// The languages a report can be written in.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ReportLang {
+    En,
+    Ar,
 }
 
 /// Whether the arguments after `diff` are meant for the comparer (used when a regular file named `diff`
@@ -339,7 +350,11 @@ pub(crate) fn run(args: Vec<OsString>) -> ExitCode {
             new_name: file_name(&a.new),
             date: today(),
         };
-        let bytes = match report.to_docx(&info) {
+        let lang = match a.lang {
+            ReportLang::En => fetlar::diff::ReportLang::En,
+            ReportLang::Ar => fetlar::diff::ReportLang::Ar,
+        };
+        let bytes = match report.to_docx_in(&info, lang) {
             Ok(b) => b,
             Err(e) => return fail(&e.to_string()),
         };

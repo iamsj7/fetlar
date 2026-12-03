@@ -45,7 +45,7 @@ use crate::{read_bytes, InputFormat, Options};
 use align::Ctx;
 
 pub use highlight::{highlight_bytes_as, highlight_paths, CopyMode, HighlightedCopy};
-pub use report::ReportInfo;
+pub use report::{ReportInfo, ReportLang};
 
 /// The sheet that lists the changes in a highlighted copy.
 pub(crate) const DEFAULT_CHANGES_NAME: &str = "Changes";

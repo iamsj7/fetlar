@@ -2,7 +2,9 @@
 //! read back with Fetlar's own reader.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use fetlar::diff::{diff_bytes, highlight_bytes_as, ChangeKind, CopyMode, DiffOptions, ReportInfo};
+use fetlar::diff::{
+    diff_bytes, highlight_bytes_as, ChangeKind, CopyMode, DiffOptions, ReportInfo, ReportLang,
+};
 use fetlar::write::docx::{DocxOptions, DocxWriter, ParaFormat, RunFormat};
 use fetlar::write::xlsx::{SheetOptions, Style, XlsxOptions, XlsxWriter};
 use fetlar::write::{Cached, Cell};
@@ -383,4 +385,125 @@ fn an_arabic_file_name_is_a_right_to_left_run_in_a_left_to_right_paragraph() {
     assert!(para.contains("<w:rtl/>"), "{para}");
     // Nothing else changed: the English names stay plain.
     assert!(xml.contains("contract v2.docx"));
+}
+
+fn names(bytes: &[u8]) -> Vec<String> {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
+        .collect()
+}
+
+/// A sheet comparison and a Word comparison, to report in Arabic.
+fn arabic_reports() -> Vec<Vec<u8>> {
+    let word = diff_bytes(
+        docx(
+            &["الدفع خلال 30 يوما من تاريخ الفاتورة.", "Gone paragraph."],
+            true,
+        ),
+        docx(&["الدفع خلال 60 يوما من تاريخ الفاتورة."], true),
+        &opts(),
+    )
+    .unwrap();
+    let sheet = diff_bytes(
+        book(&[("a", 1, 1)], None),
+        book(&[("a", 2, 1), ("b", 3, 1)], None),
+        &opts(),
+    )
+    .unwrap();
+    [word, sheet]
+        .iter()
+        .map(|r| r.to_docx_in(&info(), ReportLang::Ar).unwrap())
+        .collect()
+}
+
+#[test]
+fn the_arabic_report_opens_and_is_well_formed() {
+    for bytes in arabic_reports() {
+        for n in names(&bytes) {
+            if n.ends_with(".xml") || n.ends_with(".rels") {
+                let xml = part(&bytes, &n);
+                roxmltree::Document::parse(&xml).unwrap_or_else(|e| panic!("{n}: {e}"));
+            }
+        }
+        // And it reads back as a Word file.
+        assert!(!first_page_text(&bytes).is_empty());
+    }
+}
+
+#[test]
+fn the_arabic_report_is_right_to_left_with_arabic_wording() {
+    for bytes in arabic_reports() {
+        let xml = part(&bytes, "word/document.xml");
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        let paras: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.has_tag_name((w, "p")))
+            .collect();
+        assert!(paras.len() > 5);
+        for p in &paras {
+            let ppr = p.children().find(|n| n.has_tag_name((w, "pPr")));
+            let bidi = ppr.is_some_and(|x| x.children().any(|n| n.has_tag_name((w, "bidi"))));
+            assert!(bidi, "every paragraph is right to left: {xml}");
+        }
+        // The section and the defaults are right to left, with an Arabic font.
+        assert!(xml.contains("<w:bidi/>"), "{xml}");
+        assert!(xml.contains("<w:rtl/>"), "{xml}");
+        let styles = part(&bytes, "word/styles.xml");
+        assert!(styles.contains("w:cs=\"Arial\""), "{styles}");
+        assert!(
+            styles.contains("<w:bidi/>"),
+            "every paragraph defaults to right to left: {styles}"
+        );
+        let text = first_page_text(&bytes);
+        for want in ["تقرير المقارنة", "الملخص", "التغييرات", "الملف القديم"]
+        {
+            assert!(text.contains(want), "missing {want}: {text}");
+        }
+        for english in ["Comparison report", "Summary", "Old file", "Changes"] {
+            assert!(!text.contains(english), "{english} left in English: {text}");
+        }
+    }
+}
+
+#[test]
+fn the_arabic_report_keeps_the_digits_of_the_source() {
+    let bytes = &arabic_reports()[0];
+    let text = first_page_text(bytes);
+    assert!(text.contains("30") && text.contains("60"), "{text}");
+    assert!(
+        text.contains("28 November 2026"),
+        "the date is given as is: {text}"
+    );
+    assert!(
+        !text.chars().any(|c| ('\u{0660}'..='\u{0669}').contains(&c)),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_english_report_does_not_change() {
+    let r = diff_bytes(
+        docx(
+            &["Payment within 30 days of invoice.", "Gone paragraph."],
+            false,
+        ),
+        docx(&["Payment within 60 days of invoice."], false),
+        &opts(),
+    )
+    .unwrap();
+    let a = r.to_docx(&info()).unwrap();
+    let b = r.to_docx_in(&info(), ReportLang::En).unwrap();
+    assert_eq!(a, b);
+    let xml = part(&a, "word/document.xml");
+    assert!(!xml.contains("<w:bidi/>"), "{xml}");
+    assert!(!part(&a, "word/styles.xml").contains("<w:bidi/>"));
+}
+
+#[test]
+fn the_report_language_is_named_en_or_ar() {
+    assert_eq!(ReportLang::parse("AR"), Some(ReportLang::Ar));
+    assert_eq!(ReportLang::parse("en"), Some(ReportLang::En));
+    assert_eq!(ReportLang::parse("fr"), None);
 }

@@ -370,3 +370,41 @@ fn json_keeps_its_fields_and_gains_a_summary_object() {
         "{out}"
     );
 }
+
+#[test]
+fn report_lang_ar_writes_a_right_to_left_arabic_report() {
+    let d = scratch("diff_report_ar");
+    let (a, b) = (
+        docx(&d, "contract v1.docx", "30"),
+        docx(&d, "contract v2.docx", "60"),
+    );
+    let out = d.join("ar.docx");
+    let o = run(&[
+        os(&a),
+        os(&b),
+        "--report".as_ref(),
+        os(&out),
+        "--lang".as_ref(),
+        "ar".as_ref(),
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+    let read = Command::new(env!("CARGO_BIN_EXE_fetlar"))
+        .arg(&out)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(read.stdout).unwrap();
+    assert!(text.contains("تقرير المقارنة"), "{text}");
+    assert!(!text.contains("Comparison report"), "{text}");
+    // --lang is about the report only.
+    let o = run(&[os(&a), os(&b), "--lang".as_ref(), "ar".as_ref()]);
+    assert_eq!(o.status.code(), Some(2));
+    let o = run(&[
+        os(&a),
+        os(&b),
+        "--report".as_ref(),
+        os(&out),
+        "--lang".as_ref(),
+        "fr".as_ref(),
+    ]);
+    assert_eq!(o.status.code(), Some(2));
+}
