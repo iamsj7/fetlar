@@ -26,7 +26,7 @@ never sends files anywhere. It does no OCR: text inside pictures is not read.
    - `pages`: e.g. `"2"` or `"1-3,7"`. Pages are sheets in Excel and slides in PowerPoint, numbered by
      position; slides or sheets without content are skipped. A Word document is one page.
    - `notes: false` leaves out PowerPoint speaker notes.
-   - `slide_numbers: true` includes PowerPoint slide numbers (useful when the user refers to "slide 12").
+   - PowerPoint slide numbers, dates and footers are read as the slides show them; `slide_numbers: false` leaves out the numbers and dates.
    - `hidden: true` includes hidden slides, sheets, rows, columns and Word hidden text. Use it only when the
      user asks about hidden content, and say that the content was hidden.
    - `marks: true` shows what formatting and annotations say (next section). Use it whenever the user asks about
@@ -197,7 +197,7 @@ fetlar report.docx                    # Markdown to stdout
 fetlar budget.xlsx -t text            # plain text
 fetlar deck.pptx -t json              # pages and typed blocks; tables as rows
 fetlar deck.pptx --no-notes           # without speaker notes
-fetlar deck.pptx --slide-numbers      # with the slide numbers the slides show
+fetlar deck.pptx --no-slide-numbers   # without the slide numbers and dates the slides show
 fetlar budget.xlsx --hidden           # also hidden sheets, rows and columns (and hidden slides, Word hidden text)
 fetlar plan.docx --marks              # highlights, colours, cell fills, comments, tracked changes, dropdowns, watermarks
 fetlar budget.xlsx --formulas         # each cell's formula after its value

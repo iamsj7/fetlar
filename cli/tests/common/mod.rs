@@ -206,3 +206,70 @@ pub fn invoice_pptx() -> Vec<u8> {
     }
     buf.into_inner()
 }
+
+/// A one-slide deck whose slide shows a footer ("Deck footer"), a date ("12/03/2011") and a slide
+/// number ("417") in its own placeholders.
+#[allow(dead_code)]
+pub fn numbered_pptx() -> Vec<u8> {
+    use std::io::Write;
+    const P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
+    const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let ph = |typ: &str, para: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="9" name="{typ}"/><p:cNvSpPr/><p:nvPr><p:ph type="{typ}"/></p:nvPr></p:nvSpPr><p:txBody>{para}</p:txBody></p:sp>"#
+        )
+    };
+    let shapes = format!(
+        "{}{}{}",
+        ph("ftr", "<a:p><a:r><a:t>Deck footer</a:t></a:r></a:p>"),
+        ph(
+            "dt",
+            r#"<a:p><a:fld id="{1}" type="datetime1"><a:t>12/03/2011</a:t></a:fld></a:p>"#
+        ),
+        ph(
+            "sldNum",
+            r#"<a:p><a:fld id="{2}" type="slidenum"><a:t>417</a:t></a:fld></a:p>"#
+        ),
+    );
+    let rel = |id: &str, typ: &str, target: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{typ}" Target="{target}"/></Relationships>"#
+        )
+    };
+    let parts = [
+        (
+            "_rels/.rels",
+            rel("r1", "officeDocument", "ppt/presentation.xml"),
+        ),
+        (
+            "ppt/presentation.xml",
+            format!(
+                r#"<p:presentation xmlns:p="{P}" xmlns:r="{R}"><p:sldIdLst><p:sldId id="256" r:id="r1"/></p:sldIdLst></p:presentation>"#
+            ),
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            rel("r1", "slide", "slides/slide1.xml"),
+        ),
+        (
+            "ppt/slides/slide1.xml",
+            format!(
+                r#"<p:sld xmlns:p="{P}" xmlns:a="{A}"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Body words</a:t></a:r></a:p></p:txBody></p:sp>{shapes}</p:spTree></p:cSld></p:sld>"#
+            ),
+        ),
+    ];
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("[Content_Types].xml", o).unwrap();
+        z.write_all(br#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#).unwrap();
+        for (name, body) in &parts {
+            z.start_file(*name, o).unwrap();
+            z.write_all(body.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    buf.into_inner()
+}

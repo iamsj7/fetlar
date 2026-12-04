@@ -411,3 +411,42 @@ fn offset_pages_come_from_the_cache_and_match_a_fresh_read() {
         cache_files(&tmp)
     );
 }
+
+#[test]
+fn slide_numbers_are_on_by_default() {
+    let dir = common::TempDir::resolved(
+        std::env::temp_dir().join(format!("fetlar-mcp-sldnum-{}", std::process::id())),
+    );
+    let file = dir.join("deck.pptx");
+    std::fs::write(&file, common::numbered_pptx()).unwrap();
+    let mut s = Server::start(&[]);
+    let list = s.request(1, "tools/list", json!({}));
+    let read = list["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|t| t["name"] == "read_office_file")
+        .expect("read_office_file");
+    assert_eq!(
+        read["inputSchema"]["properties"]["slide_numbers"]["default"],
+        true
+    );
+    let (err, text) = s.tool(
+        2,
+        "read_office_file",
+        json!({"path": file.to_str().unwrap()}),
+    );
+    assert!(
+        !err && text.contains("417") && text.contains("12/03/2011"),
+        "{text}"
+    );
+    let (err, text) = s.tool(
+        3,
+        "read_office_file",
+        json!({"path": file.to_str().unwrap(), "slide_numbers": false}),
+    );
+    assert!(
+        !err && !text.contains("417") && text.contains("Deck footer"),
+        "{text}"
+    );
+}

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Reading
+- PowerPoint reads the page furniture a slide shows: footers, dates and slide numbers, from the slide or, when the deck's header and footer settings switch them on, from its layout or master. Slide numbers and dates are on by default; `--no-slide-numbers` (MCP `slide_numbers: false`, `Options::slide_numbers = false`) leaves them out, and footers are always read. `--slide-numbers` is no longer needed and is still accepted. This changes the default output of decks that show numbers, dates or footers.
+
 ## 0.7.1 (2026-12-04)
 
 The tag v0.7.0 was never released: its Linux builds stopped on a timing test that was too strict for slow build machines. Everything it held ships here, with that test's limit raised.

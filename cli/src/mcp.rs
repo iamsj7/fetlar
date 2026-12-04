@@ -701,7 +701,7 @@ fn tools() -> Value {
                         "description": "Only these pages, e.g. \"2\" or \"1-3,7\". Pages are sheets in Excel and slides in PowerPoint; a Word document is one page."
                     },
                     "notes": { "type": "boolean", "default": true, "description": "Include PowerPoint speaker notes." },
-                    "slide_numbers": { "type": "boolean", "default": false, "description": "Include PowerPoint slide numbers." },
+                    "slide_numbers": { "type": "boolean", "default": true, "description": "Include the slide numbers and dates PowerPoint slides show (on by default; footers are always read)." },
                     "hidden": hidden,
                     "marks": marks,
                     "formulas": {
@@ -780,7 +780,7 @@ fn open_pages(
         |name: &str, default: bool| args.get(name).and_then(Value::as_bool).unwrap_or(default);
     let opts = Options {
         notes: flag("notes", true),
-        slide_numbers: flag("slide_numbers", false),
+        slide_numbers: flag("slide_numbers", true),
         hidden: flag("hidden", false),
         marks: flag("marks", false),
         formulas: flag("formulas", false),

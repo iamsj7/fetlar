@@ -125,8 +125,12 @@ struct Cli {
     #[arg(long)]
     no_notes: bool,
 
-    /// Include PowerPoint slide numbers (left out by default)
+    /// Leave out the slide numbers and dates PowerPoint slides show (read by default; footers are always read)
     #[arg(long)]
+    no_slide_numbers: bool,
+
+    /// Slide numbers are read by default now; kept so older scripts still run
+    #[arg(long, hide = true)]
     slide_numbers: bool,
 
     /// Include what the author hid: hidden slides, sheets, rows, columns and Word hidden text
@@ -359,7 +363,7 @@ impl Job {
             compact: cli.compact,
             images: cli.images,
             notes: !cli.no_notes,
-            slide_numbers: cli.slide_numbers,
+            slide_numbers: !cli.no_slide_numbers,
             hidden: cli.hidden,
             marks: cli.marks,
             formulas: cli.formulas,

@@ -72,7 +72,7 @@ Privacy: Fetlar never checks for updates by itself. It does not contact the netw
 
 ```
 fetlar <INPUT> [-t markdown|text|json|docx|xlsx] [-o FILE] [--md-tables auto|pipe|html]
-               [--normalize none|llm|search] [--images] [--no-notes] [--slide-numbers] [--hidden]
+               [--normalize none|llm|search] [--images] [--no-notes] [--no-slide-numbers] [--hidden]
                [--marks] [--formulas] [--diagrams on|strict|all | --no-diagrams]
                [--max-cells N] [--timeout SECS] [--compact]
 fetlar <INPUT>... -o FOLDER [same options]
@@ -86,7 +86,7 @@ fetlar <INPUT>... -o FOLDER [same options]
 | `--normalize` | `llm`: removes Arabic diacritics, tatweel and invisible characters, and folds presentation forms. The text is still correct and readable. `search`: also folds letter variants and digits, for search indexes only. Neither changes the structure. |
 | `--images` | JSON only: list embedded pictures as `image` blocks with their path inside the file, for example to OCR them separately |
 | `--no-notes` | leave out PowerPoint speaker notes (included by default) |
-| `--slide-numbers` | include PowerPoint slide numbers as the slides show them (left out by default) |
+| `--no-slide-numbers` | leave out the slide numbers and dates PowerPoint slides show (read by default; footers are always read) |
 | `--hidden` | include what the author hid: hidden slides, hidden sheets, rows and columns, and hidden text in Word. Deleted tracked changes and comments are left out either way. |
 | `--marks` | show what formatting and annotations say, which plain text loses: Word highlights, text colour, shading, bold and italic, comments, tracked insertions and deletions and watermarks; cell fills and font colours in Word tables and Excel (with a colour name such as red or light blue), Excel notes, threaded comments, the conditional formatting that applies and dropdown lists (also lists on other sheets); PowerPoint comments, text and shape colours, the animation order and video and audio clips; link targets, picture alt text and equations as text. See [Colours, comments and edits](#colours-comments-and-edits---marks). |
 | `--formulas` | Excel: show each cell's formula after its value, `3 ⟨=SUM(A1:B1)⟩`; JSON gets a `formulas` list on each table (shared formulas expanded, array formulas in braces). Old `.xls` formulas are not read. |
