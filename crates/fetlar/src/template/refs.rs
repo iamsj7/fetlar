@@ -26,6 +26,12 @@ pub(crate) enum FSeg {
         a: (bool, u32),
         b: (bool, u32),
     },
+    /// Whole columns: `A:C`.
+    Cols {
+        sheet: Option<(String, String)>,
+        a: (bool, u32),
+        b: (bool, u32),
+    },
 }
 
 pub(crate) fn col_name(mut n: u32) -> String {
@@ -92,6 +98,13 @@ fn parse_row_word(w: &str) -> Option<(bool, u32)> {
     }
     let r: u32 = d.parse().ok()?;
     (1..=MAX_ROW).contains(&r).then_some((abs, r))
+}
+
+fn parse_col_word(w: &str) -> Option<(bool, u32)> {
+    match w.strip_prefix('$') {
+        Some(d) => col_num(d).map(|n| (true, n)),
+        None => col_num(w).map(|n| (false, n)),
+    }
 }
 
 fn is_word_byte(b: u8) -> bool {
@@ -226,6 +239,16 @@ pub(crate) fn parse_formula(f: &str) -> Vec<FSeg> {
                         i = k;
                         continue;
                     }
+                    // Not a function or another sheet's name (`A:B(`, `A:B!`).
+                    let ends = !matches!(b.get(k), Some(b'(' | b'!'));
+                    if let (Some(a), Some(bb), true) =
+                        (parse_col_word(word), parse_col_word(w2), ends)
+                    {
+                        flush(&mut lit, &mut out);
+                        out.push(FSeg::Cols { sheet, a, b: bb });
+                        i = k;
+                        continue;
+                    }
                     lit.push_str(&prefix_lit(&sheet));
                     lit.push_str(word);
                     continue;
@@ -284,6 +307,23 @@ pub(crate) fn shift(segs: &[FSeg], dr: i64, dc: i64) -> Vec<FSeg> {
                     }
                 };
                 FSeg::Rows {
+                    sheet: sheet.clone(),
+                    a: m(*a),
+                    b: m(*b),
+                }
+            }
+            FSeg::Cols { sheet, a, b } => {
+                let m = |x: (bool, u32)| {
+                    if x.0 {
+                        x
+                    } else {
+                        (
+                            false,
+                            (i64::from(x.1) + dc).clamp(1, i64::from(MAX_COL)) as u32,
+                        )
+                    }
+                };
+                FSeg::Cols {
                     sheet: sheet.clone(),
                     a: m(*a),
                     b: m(*b),
@@ -385,6 +425,21 @@ pub(crate) fn render(
                     _ => out.push_str("#REF!"),
                 }
             }
+            // Whole columns have no rows to move.
+            FSeg::Cols { sheet, a, b } => {
+                if let Some(s) = sheet {
+                    out.push_str(&s.0);
+                }
+                for (n, x) in [a, b].into_iter().enumerate() {
+                    if n == 1 {
+                        out.push(':');
+                    }
+                    if x.0 {
+                        out.push('$');
+                    }
+                    out.push_str(&col_name(x.1));
+                }
+            }
         }
     }
     out
@@ -448,6 +503,21 @@ mod tests {
             render(&s, "S", &mut |_, r, _, _| Some(i64::from(r))),
             "B3+$B$2+D$3"
         );
+    }
+
+    #[test]
+    fn shifting_whole_columns_and_rows() {
+        let s = shift(
+            &parse_formula("SUM(A:A)+SUM($A:B)+SUM(1:1)+SUM(2:$5)+Sheet2!C:C+XFD:XFD"),
+            2,
+            1,
+        );
+        assert_eq!(
+            render(&s, "S", &mut |_, r, _, _| Some(i64::from(r))),
+            "SUM(B:B)+SUM($A:C)+SUM(3:3)+SUM(4:$5)+Sheet2!D:D+XFD:XFD"
+        );
+        // Inserting rows leaves whole columns as they are.
+        assert_eq!(bump("SUM(A:A)", 1, 3), "SUM(A:A)");
     }
 
     #[test]

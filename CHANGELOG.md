@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Excel templates and edits: a formula copied to other cells now moves its whole-column references too (`=SUM(A:A)` one column right becomes `=SUM(B:B)`), as whole-row references already did. Reading was already right.
+
 ## 0.7.2 (2026-12-04)
 
 PowerPoint reads the slide numbers, dates and footers a slide shows, and the benchmark scores PowerPoint against PowerPoint's own rendering.
