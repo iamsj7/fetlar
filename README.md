@@ -719,8 +719,8 @@ Block types:
 
 ## Accuracy and speed
 
-Accuracy: Fetlar 0.7.2, measured on 2026-12-04. Speed and memory: Fetlar 0.7.1, measured on 2026-12-04
-(0.7.2 changes only PowerPoint page furniture). Compared with Docling (2.154 for speed,
+Accuracy: Fetlar 0.7.2, measured on 2026-12-04. Speed and memory: Fetlar 0.7.1, measured on 2026-12-04;
+0.7.2, re-checked the same day, ran at 5.4 ms median, 1.8 s total and 256 MB peak. Compared with Docling (2.154 for speed,
 2.156 for accuracy), MarkItDown 0.1.9 and pandoc 3.13 on the same files, method and machine.
 
 <picture>
@@ -773,9 +773,10 @@ Each cell is recall / precision.
 
 **What this result is not.** The set was tested blind once, on 2026-11-23, and then inspected while Fetlar
 was developed, so accuracy on it is no longer a blind result. Speed and memory are not affected. Before
-this release, PowerPoint was also scored against LibreOffice (Fetlar 0.7.1: 93.7% / 85.2%); on the
+this release, PowerPoint was scored against LibreOffice's PDF (Fetlar 0.7.1: 93.7% / 85.2%); against the
 PowerPoint reference, 0.7.1 scores 96.4% / 99.5%. Earlier published numbers (95.1% / 94.3% on 111 files)
-used Microsoft Office's PDFs from a run whose PDFs no longer exist, so they are not directly comparable. On the same LibreOffice reference, Fetlar went from 94.4% / 92.7% to 94.5% / 92.8% in 0.5.0, and
+used Microsoft Office's PDFs from a run whose PDFs no longer exist, so they are not directly comparable.
+On the same LibreOffice reference, Fetlar went from 94.4% / 92.7% to 94.5% / 92.8% in 0.5.0, and
 0.6.0 and 0.7.1 score the same (0.7.1: precision 0.1 point lower, from the new chart caption lines), so none
 shows an accuracy change. The score is agreement with the text of a PDF, not truth.
 

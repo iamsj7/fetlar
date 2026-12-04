@@ -2,15 +2,16 @@
 
 Accuracy is for Fetlar 0.7.2 (PowerPoint reads the slide numbers, dates and footers a slide
 shows), measured on 2026-12-04; its Word and Excel output is byte-identical to 0.7.1 (890 runs compared).
-Speed and memory are Fetlar 0.7.1's, measured on 2026-12-04. The other three tools were measured on 2026-12-03 with the same files, method
-and machine, and their numbers are carried over (their accuracy was re-scored on 2026-12-04 and did not change).
+Speed and memory are Fetlar 0.7.1's, measured on 2026-12-04; 0.7.2 was re-checked the same day at 5.4 ms
+median, 1.8 s total and 256 MB peak. The other three tools were measured on 2026-12-03 with the same files,
+method and machine, and their numbers are carried over (their accuracy was re-scored on 2026-12-04 and did not change).
 
 ## What was tested
 
 - **Files:** 112 real Office files, unmodified: 46 Word, 36 Excel and 30 PowerPoint. 18 are in Arabic (the
   reference text is more than 30% Arabic letters). File names show they come from statistics offices,
   central banks, governments, universities and companies.
-- **Tools and versions:** Fetlar 0.7.1, Docling 2.154.0 for speed (2.156.0 for the 2026-12-04 accuracy re-score), MarkItDown 0.1.9 (`[all]`, plugins off) and
+- **Tools and versions:** Fetlar 0.7.2 for accuracy and 0.7.1 for speed and memory, Docling 2.154.0 for speed (2.156.0 for the 2026-12-04 accuracy re-score), MarkItDown 0.1.9 (`[all]`, plugins off) and
   pandoc 3.13 (`-f <format> -t gfm --wrap=none`). Python tools were run with `uv`.
 - **lxml pin:** with unpinned dependencies, lxml 6.2.0 breaks the Word reader MarkItDown uses (mammoth 1.13.0):
   46 of the 112 files failed with "Could not find the body element". MarkItDown and Docling were run with
@@ -30,8 +31,9 @@ and machine, and their numbers are carried over (their accuracy was re-scored on
   `<deck>.notes.txt` (`eval_office.py --ref-pdfs` reads both). The decks were copied into PowerPoint's own
   folder first and closed without saving. Why: a slide PDF has no speaker notes, and LibreOffice draws
   equation text boxes as pictures, so on LibreOffice's PDF the notes and equations a tool reads count against
-  it. PowerPoint is the app the decks were made in. LibreOffice also rendered the workbook with more than 2 million cells
-  that crashed Excel in the earlier run, so 112 files are scored (111 before).
+  it. PowerPoint is the app the decks were made in.
+- **Files scored:** LibreOffice also rendered the workbook with more than 2 million cells that crashed Excel
+  in the earlier run, so 112 files are scored (111 before).
 - **Score:** unique-word agreement between a tool's output and the reference text (NFKC, case-folded,
   Arabic diacritics and tatweel removed). **Recall** is the share of the reference words the tool found;
   **precision** is the share of the tool's words that are in the reference. Each number is the mean over
@@ -40,8 +42,8 @@ and machine, and their numbers are carried over (their accuracy was re-scored on
   mean, which flatters the tool. With failures counted as 0, the all-files figures are Docling 82.1 / 83.5
   and pandoc 83.2 / 80.6 (Fetlar and MarkItDown do not change).
 - **Not comparable with earlier numbers:** the previous published run used Microsoft Office's PDFs for
-  everything except the Arabic files. Those PDFs no longer exist, so this run uses LibreOffice for all
-  files. The like-for-like change (LibreOffice reference both times) is Fetlar 94.4 / 92.7 to 94.5 / 92.8.
+  everything except the Arabic files. Those PDFs no longer exist, so Word and Excel use LibreOffice (as
+  PowerPoint did before 0.7.2). The like-for-like change (LibreOffice reference both times) is Fetlar 94.4 / 92.7 to 94.5 / 92.8.
   The 0.5.0 numbers do not show an accuracy change, and 0.6.0 scores the same: 94.5 / 92.8 on all files,
   with Word recall 92.0 (0.5.0: 92.1) and PowerPoint recall 93.6 (0.5.0: 93.7). The other three tools score
   exactly as in the 0.5.0 run.
