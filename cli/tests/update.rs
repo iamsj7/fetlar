@@ -521,13 +521,24 @@ fn a_running_mcp_server_asks_for_a_restart_after_its_program_was_replaced() {
     let dir = scratch("update-mcp");
     let copy = dir.join("fetlar");
     std::fs::copy(env!("CARGO_BIN_EXE_fetlar"), &copy).unwrap();
-    let mut child = Command::new(&copy)
-        .arg("mcp")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    // On Linux a test thread that forks while the copy is being written can hold its write handle for a
+    // moment, so starting the copy fails with "Text file busy": try again briefly.
+    let mut tries = 0;
+    let mut child = loop {
+        match Command::new(&copy)
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            r => break r.unwrap(),
+        }
+    };
     let mut stdin = child.stdin.take().unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"describe_office_file","arguments":{"path":"/nonexistent/x.docx"}}}"#;
