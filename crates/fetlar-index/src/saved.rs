@@ -171,6 +171,15 @@ fn lock(dir: &Path) -> Result<Lock> {
                 }
                 std::thread::sleep(Duration::from_millis(15));
             }
+            // On Windows a lock file that another program is still deleting cannot be created again
+            // for a moment ("Access is denied"): wait as for a held lock, up to the same limit.
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == std::io::ErrorKind::PermissionDenied
+                    && std::time::Instant::now() < until =>
+            {
+                std::thread::sleep(Duration::from_millis(15));
+            }
             Err(e) => return Err(io(path.display(), &e)),
         }
     }

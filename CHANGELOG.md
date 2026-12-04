@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Windows: saving searches from two programs at once could fail with "Access is denied" while the other was releasing its lock; it now waits, as for a held lock.
+
 ## 0.7.2 (2026-12-04)
 
 PowerPoint reads the slide numbers, dates and footers a slide shows, and the benchmark scores PowerPoint against PowerPoint's own rendering.
