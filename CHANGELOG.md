@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Fixed
-- Windows: saving searches from two programs at once could fail with "Access is denied" while the other was releasing its lock; it now waits, as for a held lock.
-
 ## 0.7.2 (2026-12-04)
 
 PowerPoint reads the slide numbers, dates and footers a slide shows, and the benchmark scores PowerPoint against PowerPoint's own rendering.
@@ -14,6 +9,9 @@ PowerPoint reads the slide numbers, dates and footers a slide shows, and the ben
 
 ### Benchmark
 - PowerPoint is scored against Microsoft PowerPoint's own PDF of each deck plus its speaker notes (LibreOffice's PDF has no notes and draws equations as pictures). On the 30 decks: Fetlar 98.6% / 99.5%, MarkItDown 92.6% / 98.8%, Docling 83.5% / 99.8% (1 deck failed), pandoc 81.4% / 87.3%. All 112 files: Fetlar 95.9% / 96.5%. See docs/bench/methodology.md.
+
+### Fixed
+- Windows: saving searches from two programs at once could fail with "Access is denied" while the other was releasing its lock; it now waits, as for a held lock.
 
 ## 0.7.1 (2026-12-04)
 
