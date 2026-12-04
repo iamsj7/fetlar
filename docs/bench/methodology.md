@@ -1,6 +1,8 @@
-# Benchmark methodology: Fetlar 0.7.1, run on 2026-12-04
+# Benchmark methodology: Fetlar 0.7.1 and the PowerPoint page-furniture change, run on 2026-12-04
 
-Fetlar 0.7.1 was measured on 2026-12-04. The other three tools were measured on 2026-12-03 with the same files, method
+Accuracy is for the version after 0.7.1 (PowerPoint reads the slide numbers, dates and footers a slide
+shows), measured on 2026-12-04; its Word and Excel output is byte-identical to 0.7.1 (890 runs compared).
+Speed and memory are Fetlar 0.7.1's, measured on 2026-12-04. The other three tools were measured on 2026-12-03 with the same files, method
 and machine, and their numbers are carried over (their accuracy was re-scored on 2026-12-04 and did not change).
 
 ## What was tested
@@ -19,16 +21,24 @@ and machine, and their numbers are carried over (their accuracy was re-scored on
 
 ## Accuracy
 
-- **Reference:** each file saved as PDF by LibreOffice (`soffice --headless --convert-to pdf`), then
-  `pdftotext`, for all 112 files. LibreOffice also rendered the workbook with more than 2 million cells
+- **Reference, Word and Excel:** each file saved as PDF by LibreOffice (`soffice --headless --convert-to pdf`),
+  then `pdftotext`.
+- **Reference, PowerPoint (new on 2026-12-04):** each of the 30 decks opened in Microsoft PowerPoint for Mac,
+  saved as PDF by PowerPoint (AppleScript `save … as save as PDF`), then `pdftotext`; plus the speaker notes
+  as PowerPoint holds them, read through AppleScript from each notes page (every shape with text except the
+  slide picture and the header, footer, date and page-number placeholders), appended as
+  `<deck>.notes.txt` (`eval_office.py --ref-pdfs` reads both). The decks were copied into PowerPoint's own
+  folder first and closed without saving. Why: a slide PDF has no speaker notes, and LibreOffice draws
+  equation text boxes as pictures, so on LibreOffice's PDF the notes and equations a tool reads count against
+  it. PowerPoint is the app the decks were made in. LibreOffice also rendered the workbook with more than 2 million cells
   that crashed Excel in the earlier run, so 112 files are scored (111 before).
 - **Score:** unique-word agreement between a tool's output and the reference text (NFKC, case-folded,
   Arabic diacritics and tatweel removed). **Recall** is the share of the reference words the tool found;
   **precision** is the share of the tool's words that are in the reference. Each number is the mean over
   the files that tool converted.
 - **Failures:** Fetlar 0, MarkItDown 0, Docling 4, pandoc 1. A failed file is excluded from that tool's
-  mean, which flatters the tool. With failures counted as 0, the all-files figures are Docling 84.5 / 83.5
-  and pandoc 85.9 / 80.4 (Fetlar and MarkItDown do not change).
+  mean, which flatters the tool. With failures counted as 0, the all-files figures are Docling 82.1 / 83.5
+  and pandoc 83.2 / 80.6 (Fetlar and MarkItDown do not change).
 - **Not comparable with earlier numbers:** the previous published run used Microsoft Office's PDFs for
   everything except the Arabic files. Those PDFs no longer exist, so this run uses LibreOffice for all
   files. The like-for-like change (LibreOffice reference both times) is Fetlar 94.4 / 92.7 to 94.5 / 92.8.
@@ -41,19 +51,20 @@ and machine, and their numbers are carried over (their accuracy was re-scored on
   score does not measure.
 - **Not blind any more:** the set was tested blind once (2026-11-23), then inspected while Fetlar was
   developed. Accuracy on it is no longer a blind result. Speed and memory are not affected.
-- **What the score is:** agreement with the text layer of a PDF, not truth. LibreOffice shows equation text
-  boxes as pictures and prints no speaker notes, so PowerPoint scores lower for tools that read them.
-  Fetlar reads speaker notes by default, which counts against its PowerPoint precision. On PowerPoint,
-  Fetlar does not lead: Docling has higher precision (99.7%) and MarkItDown higher recall (95.0%).
-- **PowerPoint with speaker notes (new in this run):** because the slide PDF has no notes, each deck was also
-  saved by LibreOffice with its notes pages (`impress_pdf_Export` with `ExportNotesPages`), and the 30 decks
-  were scored against that text. Recall / precision: Fetlar 93.3 / 94.3, MarkItDown 94.4 / 98.3, Docling
-  83.0 / 99.7 (1 deck failed), pandoc 82.2 / 87.1. MarkItDown leads on PowerPoint here. Most of what Fetlar
-  misses is slide footer text and slide numbers, which it leaves out by default (`--slide-numbers` adds the
-  numbers); most of its extra words are equations, which it writes as text and the PDF draws as pictures.
-- **Arabic:** on the 18 Arabic files, recall / precision is Fetlar 82.3 / 86.5, Docling 78.9 / 83.3,
-  MarkItDown 78.3 / 83.2, pandoc 77.9 / 83.2. On the other 94 files: 96.9 / 94.0, 89.4 / 87.3,
-  90.1 / 81.6, 88.4 / 80.7. The Arabic reference text has a known lam-alef ordering problem.
+- **What the score is:** agreement with the text layer of a PDF (plus, for PowerPoint, the notes), not truth.
+- **PowerPoint, this version:** against the PowerPoint reference, recall / precision is Fetlar 98.6 / 99.5,
+  MarkItDown 92.6 / 98.8, Docling 83.5 / 99.8 (1 deck failed, `cmu-probability-ch1-slides.pptx`; counted
+  as 0: 80.7 / 96.5), pandoc 81.4 / 87.3. Pooled over all words instead of the mean per deck: Fetlar
+  98.5 / 99.4, MarkItDown 90.9 / 98.2, Docling 79.6 / 99.8, pandoc 78.2 / 95.8. Fetlar 0.7.1 on the same
+  reference: 96.4 / 99.5; the gain is the slide numbers, dates and footers the slides show.
+- **PowerPoint against LibreOffice (for comparison with earlier runs):** slide PDF: Fetlar 96.7 / 85.5,
+  MarkItDown 95.0 / 88.4, Docling 92.7 / 99.7, pandoc 91.7 / 86.5. Notes-pages PDF (`impress_pdf_Export` with
+  `ExportNotesPages`): Fetlar 96.0 / 94.6, MarkItDown 94.4 / 98.3, Docling 83.0 / 99.7, pandoc 82.2 / 87.1.
+  Most of Fetlar's extra words there are equations in three probability lecture decks, which it writes as
+  text and LibreOffice draws as pictures.
+- **Arabic:** on the 18 Arabic files (none of them PowerPoint), recall / precision is Fetlar 82.3 / 86.3,
+  Docling 78.9 / 83.3, MarkItDown 78.3 / 83.2, pandoc 77.9 / 83.2. On the other 94 files: 98.5 / 98.5,
+  86.4 / 87.3, 89.3 / 84.9, 85.1 / 80.9. The Arabic reference text has a known lam-alef ordering problem.
 
 ## Speed and memory
 

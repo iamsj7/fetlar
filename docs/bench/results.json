@@ -9,16 +9,16 @@
  "accuracy": {
   "All files": {
    "recall": [
-    94.5,
-    87.7,
-    88.2,
-    86.7
+    95.9,
+    85.2,
+    87.6,
+    83.9
    ],
    "precision": [
-    92.7,
+    96.5,
     86.6,
-    81.9,
-    81.1
+    84.6,
+    81.3
    ]
   },
   "Word": {
@@ -51,16 +51,16 @@
   },
   "PowerPoint": {
    "recall": [
-    93.7,
-    92.7,
-    95.0,
-    91.7
+    98.6,
+    83.5,
+    92.6,
+    81.4
    ],
    "precision": [
-    85.2,
-    99.7,
-    88.4,
-    86.5
+    99.5,
+    99.8,
+    98.8,
+    87.3
    ]
   }
  },
@@ -90,18 +90,39 @@
    7.35
   ]
  },
- "accuracy_powerpoint_with_notes": {
-  "recall": [
-   93.3,
-   83.0,
-   94.4,
-   82.2
-  ],
-  "precision": [
-   94.3,
-   99.7,
-   98.3,
-   87.1
-  ]
+ "accuracy_reference": {
+  "Word": "LibreOffice PDF",
+  "Excel": "LibreOffice PDF",
+  "PowerPoint": "Microsoft PowerPoint PDF of the slides plus the speaker notes as PowerPoint holds them"
+ },
+ "accuracy_powerpoint_libreoffice": {
+  "slides": {
+   "recall": [
+    96.7,
+    92.7,
+    95.0,
+    91.7
+   ],
+   "precision": [
+    85.5,
+    99.7,
+    88.4,
+    86.5
+   ]
+  },
+  "notes_pages": {
+   "recall": [
+    96.0,
+    83.0,
+    94.4,
+    82.2
+   ],
+   "precision": [
+    94.6,
+    99.7,
+    98.3,
+    87.1
+   ]
+  }
  }
 }

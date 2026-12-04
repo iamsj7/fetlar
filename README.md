@@ -719,8 +719,9 @@ Block types:
 
 ## Accuracy and speed
 
-Fetlar 0.7.1, measured on 2026-12-04, compared with Docling 2.154, MarkItDown 0.1.9 and pandoc 3.13, measured
-on 2026-12-03 with the same files, method and machine.
+Accuracy: this version of Fetlar, measured on 2026-12-04. Speed and memory: Fetlar 0.7.1, measured on
+2026-12-04 (this version changes only PowerPoint page furniture). Compared with Docling (2.154 for speed,
+2.156 for accuracy), MarkItDown 0.1.9 and pandoc 3.13 on the same files, method and machine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/bench/accuracy-dark.svg">
@@ -741,40 +742,40 @@ The full method is in [`docs/bench/methodology.md`](docs/bench/methodology.md).
 governments, universities and companies, in English, Arabic, French, German, Spanish and Chinese; 18 are
 in Arabic.
 
-Each file is saved as PDF by **LibreOffice**, and every tool's output is compared word for word with the
-text of that PDF:
+Each Word and Excel file is saved as PDF by **LibreOffice**. Each PowerPoint deck is saved as PDF by
+**Microsoft PowerPoint**, the app its authors used, and the speaker notes are added as PowerPoint holds
+them, because a slide PDF has no notes. Every tool's output is compared word for word with that text:
 - **recall** is the share of the words a reader sees that the tool found;
 - **precision** is the share of the tool's words that a reader sees.
 
 | Tool | All files | Word | Excel | PowerPoint | Failed |
 |---|---|---|---|---|---|
-| **Fetlar** | **94.5% / 92.7%** | **92.0%** / 94.5% | **98.4% / 96.7%** | 93.7% / 85.2% | **0** |
-| Docling | 87.7% / 86.6% | 91.5% / 94.5% | 77.8% / 64.1% | 92.7% / **99.7%** | 4 |
-| MarkItDown | 88.2% / 81.9% | 91.2% / 94.4% | 78.7% / 60.3% | **95.0%** / 88.4% | 0 |
-| pandoc | 86.7% / 81.1% | 90.9% / 94.5% | 76.9% / 58.8% | 91.7% / 86.5% | 1 |
+| **Fetlar** | **95.9% / 96.5%** | **92.0%** / 94.5% | **98.4% / 96.7%** | **98.6%** / 99.5% | **0** |
+| Docling | 85.2% / 86.6% | 91.5% / 94.5% | 77.8% / 64.1% | 83.5% / **99.8%** | 4 |
+| MarkItDown | 87.6% / 84.6% | 91.2% / 94.4% | 78.7% / 60.3% | 92.6% / 98.8% | 0 |
+| pandoc | 83.9% / 81.3% | 90.9% / 94.5% | 76.9% / 58.8% | 81.4% / 87.3% | 1 |
 
 Each cell is recall / precision.
 
 - **Word:** a tie. All four tools read ordinary Word files about equally well.
 - **Excel:** the other tools miss about a fifth of the words, and about a third or more of what they print
   is not on the sheet as Excel shows it.
-- **PowerPoint:** Fetlar does not lead here. MarkItDown finds more words and Docling prints fewer words that
-  are not on the slide. LibreOffice's slide PDF has no speaker notes, so the notes Fetlar reads by default
-  count against its precision, and it shows equation text boxes as pictures, so those words count against
-  precision too. Scored against LibreOffice's PDF **with the notes pages**, the 30 decks give Fetlar 93.3% /
-  94.3%, MarkItDown 94.4% / 98.3%, Docling 83.0% / 99.7% and pandoc 82.2% / 87.1%: MarkItDown still leads.
-  Fetlar leaves out slide footers and slide numbers by default, which is most of what it misses.
+- **PowerPoint:** Fetlar finds the most words (98.6%), including speaker notes, slide numbers, dates and
+  footers as the slides show them, and equations as text. Docling prints slightly fewer words that are not on
+  the slide (99.8% against 99.5%) but finds 15 points fewer and fails on one deck. Against LibreOffice's
+  PDF instead, which has no notes and draws equations as pictures, Fetlar scores 96.7% / 85.5% (slides) and
+  96.0% / 94.6% (with notes pages); MarkItDown 95.0% / 88.4% and 94.4% / 98.3%.
 - **Failures:** a failed file is left out of that tool's average, which flatters it. Counted as 0, Docling
-  falls to 84.5% / 83.5% and pandoc to 85.9% / 80.4%.
-- **Arabic:** on the 18 Arabic files Fetlar scores 82.3% / 86.5% against 77.9% to 78.9% recall and 83.2% to
+  falls to 82.1% / 83.5% and pandoc to 83.2% / 80.6%.
+- **Arabic:** on the 18 Arabic files Fetlar scores 82.3% / 86.3% against 77.9% to 78.9% recall and 83.2% to
   83.3% precision for the others. The reference text for Arabic has a known letter-order problem, so these
   numbers are lower for every tool.
 
 **What this result is not.** The set was tested blind once, on 2026-11-23, and then inspected while Fetlar
-was developed, so accuracy on it is no longer a blind result. Speed and memory are not affected. The
-earlier published numbers (95.1% / 94.3% on 111 files) used Microsoft Office's own PDFs as the reference,
-and those PDFs no longer exist, so this run uses LibreOffice for every file and the two are not directly
-comparable. On the same LibreOffice reference, Fetlar went from 94.4% / 92.7% to 94.5% / 92.8% in 0.5.0, and
+was developed, so accuracy on it is no longer a blind result. Speed and memory are not affected. Before
+this release, PowerPoint was also scored against LibreOffice (Fetlar 0.7.1: 93.7% / 85.2%); on the
+PowerPoint reference, 0.7.1 scores 96.4% / 99.5%. Earlier published numbers (95.1% / 94.3% on 111 files)
+used Microsoft Office's PDFs from a run whose PDFs no longer exist, so they are not directly comparable. On the same LibreOffice reference, Fetlar went from 94.4% / 92.7% to 94.5% / 92.8% in 0.5.0, and
 0.6.0 and 0.7.1 score the same (0.7.1: precision 0.1 point lower, from the new chart caption lines), so none
 shows an accuracy change. The score is agreement with the text of a PDF, not truth.
 
