@@ -3,7 +3,10 @@
 ## Unreleased
 
 ### Reading
-- PowerPoint reads the page furniture a slide shows: footers, dates and slide numbers, from the slide or, when the deck's header and footer settings switch them on, from its layout or master. Slide numbers and dates are on by default; `--no-slide-numbers` (MCP `slide_numbers: false`, `Options::slide_numbers = false`) leaves them out, and footers are always read. `--slide-numbers` is no longer needed and is still accepted. This changes the default output of decks that show numbers, dates or footers.
+- PowerPoint reads the page furniture a slide shows: its footer, date and slide number, and the slide numbers in text boxes on its layout or master. A slide-number field shows the slide's number, not the text the file stores. Slide numbers and dates are on by default; `--no-slide-numbers` (MCP `slide_numbers: false`, `Options::slide_numbers = false`) leaves them out, and footers are always read. `--slide-numbers` is no longer needed and is still accepted. This changes the default output of decks that show numbers, dates or footers.
+
+### Benchmark
+- PowerPoint is scored against Microsoft PowerPoint's own PDF of each deck plus its speaker notes (LibreOffice's PDF has no notes and draws equations as pictures). On the 30 decks: Fetlar 98.6% / 99.5%, MarkItDown 92.6% / 98.8%, Docling 83.5% / 99.8% (1 deck failed), pandoc 81.4% / 87.3%. All 112 files: Fetlar 95.9% / 96.5%. See docs/bench/methodology.md.
 
 ## 0.7.1 (2026-12-04)
 

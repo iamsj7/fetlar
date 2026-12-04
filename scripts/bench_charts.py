@@ -78,11 +78,11 @@ def accuracy(t, data):
             body.append(panel(t, 40 + c * (pw + gap), y0 + 40, pw, 270, fmt_name, tools,
                               acc[fmt_name][key], lambda v: f"{v:.1f}", 100))
     return svg(t, W, 840, "Accuracy on 112 real Office files",
-               "Each tool's output compared word for word with LibreOffice's PDF of the file. Higher is better.",
+               "Output compared word for word with the file's PDF: LibreOffice's for Word and Excel, PowerPoint's (plus notes) for decks.",
                "".join(body),
                ["112 files (46 Word, 36 Excel, 30 PowerPoint; 18 in Arabic). The set was tested blind once, then used during development, so this is no longer a blind result.",
-                "Scores average the files a tool converted: Docling failed on 4 files and pandoc on 1 (counted as 0, Docling falls to 84.5 / 83.5). "
-                "PowerPoint: Fetlar does not lead."])
+                "Scores average the files a tool converted: Docling failed on 4 files and pandoc on 1 (counted as 0, Docling falls to 82.1 / 83.5). "
+                "Higher is better."])
 
 
 def speed(t, data):
