@@ -1,8 +1,9 @@
 name: ci
 
+# main only fast-forwards to commits that already passed here on dev, so it is not tested again.
 on:
   push:
-    branches: [main, dev]
+    branches: [dev]
   pull_request:
 
 permissions:
