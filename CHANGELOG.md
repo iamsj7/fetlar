@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.7.0 (2026-12-04)
+## 0.7.1 (2026-12-04)
 
-Fetlar reads diagrams, formulas and PowerPoint comments, edits a file in place, and uses much less memory. The version is 0.7.0 and not 0.6.1 because the library type `CellMark` changed (see Library).
+The tag v0.7.0 was never released: its Linux builds stopped on a timing test that was too strict for slow build machines. Everything it held ships here, with that test's limit raised.
+
+Fetlar reads diagrams, formulas and PowerPoint comments, edits a file in place, and uses much less memory. The minor version moves (0.7, not 0.6.1) because the library type `CellMark` changed (see Library).
 
 ### Reading
 - Diagrams are read by default. Flowcharts and connector diagrams in PowerPoint, Word and Excel, and SmartArt, come out as numbered steps with links (`2. Check against PO → 3`, decisions marked `◇`, swimlanes in `⟨…⟩`), and org charts as a nested list. A link the file states (a connector glued to two shapes) is exact; a line that only sits next to a shape is read by position and marked `≈`; a line that cannot be tied to two shapes is counted in the JSON (`unresolved`) and never guessed. `--diagrams strict` keeps only links the file states or that touch, `--diagrams all` also keeps links found by position when unsure, and `--no-diagrams` gives the scattered text as before. Charts say what they are in JSON (`chart.chart_type`, stacking, axis titles, invisible helper series), and a Gantt chart is read as tasks with start, end and duration. On 86 hand-labelled pages, 99.6% of the links Fetlar reports are right and 87.9% of the labelled links are found; most of those pages were generated, so real-world slides score lower. This changes the default output of files that hold diagrams; `--no-diagrams` restores the old text.
@@ -46,7 +48,7 @@ All figures were measured on an Apple Silicon Mac with release builds, best of s
 - JSON, Markdown and text are written to the output as they are produced, which lowers the peak by 160 to 200 MB on the largest workbooks in JSON.
 
 ### Library (breaking)
-- `CellMark` stores its colours as `Rgb` (fill and font colour) and keeps its rare fields in `CellMore`, behind accessor methods, instead of public fields. New exports: `Rgb`, `RgbHex`, `CellMore`. This is why the version is 0.7.0. `Options` gained `formulas` and `diagrams`, `RenderOptions` gained `formulas`, and `Block` gained `formulas`, `diagram` and `chart`.
+- `CellMark` stores its colours as `Rgb` (fill and font colour) and keeps its rare fields in `CellMore`, behind accessor methods, instead of public fields. New exports: `Rgb`, `RgbHex`, `CellMore`. This is why the minor version moves. `Options` gained `formulas` and `diagrams`, `RenderOptions` gained `formulas`, and `Block` gained `formulas`, `diagram` and `chart`.
 
 ### Fixed
 - Word: a text edit inside a text box also reaches its fallback copy, and accept and reject handle section, table, row, cell and numbering changes and moved ranges.

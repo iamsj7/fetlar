@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the npm packages for a release from the signed archives on fetlar.dev:
-#   npm/build.sh 0.7.0        -> target/npm/0.7.0/{fetlar,darwin-arm64,...}
+#   npm/build.sh 0.7.1        -> target/npm/0.7.1/{fetlar,darwin-arm64,...}
 # Publish the platform packages first, then `fetlar` (see npm/README.md).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"

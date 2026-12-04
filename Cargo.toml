@@ -4,7 +4,7 @@ exclude = ["fuzz"]
 resolver = "2"
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 # Oldest Rust that builds and tests the workspace; notify-types 2.3 needs 1.91. Tested by the `msrv` CI job.
 rust-version = "1.91"

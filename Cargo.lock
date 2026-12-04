@@ -542,7 +542,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fetlar"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "cfb",
  "csv",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "fetlar-cli"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "base64",
  "clap",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "fetlar-index"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "blake3",
  "cfb",

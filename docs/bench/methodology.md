@@ -1,6 +1,6 @@
-# Benchmark methodology: Fetlar 0.7.0, run on 2026-12-04
+# Benchmark methodology: Fetlar 0.7.1, run on 2026-12-04
 
-Fetlar 0.7.0 was measured on 2026-12-04. The other three tools were measured on 2026-12-03 with the same files, method
+Fetlar 0.7.1 was measured on 2026-12-04. The other three tools were measured on 2026-12-03 with the same files, method
 and machine, and their numbers are carried over (their accuracy was re-scored on 2026-12-04 and did not change).
 
 ## What was tested
@@ -8,7 +8,7 @@ and machine, and their numbers are carried over (their accuracy was re-scored on
 - **Files:** 112 real Office files, unmodified: 46 Word, 36 Excel and 30 PowerPoint. 18 are in Arabic (the
   reference text is more than 30% Arabic letters). File names show they come from statistics offices,
   central banks, governments, universities and companies.
-- **Tools and versions:** Fetlar 0.7.0, Docling 2.154.0 for speed (2.156.0 for the 2026-12-04 accuracy re-score), MarkItDown 0.1.9 (`[all]`, plugins off) and
+- **Tools and versions:** Fetlar 0.7.1, Docling 2.154.0 for speed (2.156.0 for the 2026-12-04 accuracy re-score), MarkItDown 0.1.9 (`[all]`, plugins off) and
   pandoc 3.13 (`-f <format> -t gfm --wrap=none`). Python tools were run with `uv`.
 - **lxml pin:** with unpinned dependencies, lxml 6.2.0 breaks the Word reader MarkItDown uses (mammoth 1.13.0):
   46 of the 112 files failed with "Could not find the body element". MarkItDown and Docling were run with
@@ -35,7 +35,7 @@ and machine, and their numbers are carried over (their accuracy was re-scored on
   The 0.5.0 numbers do not show an accuracy change, and 0.6.0 scores the same: 94.5 / 92.8 on all files,
   with Word recall 92.0 (0.5.0: 92.1) and PowerPoint recall 93.6 (0.5.0: 93.7). The other three tools score
   exactly as in the 0.5.0 run.
-- **0.7.0 against 0.6.0:** 94.5 / 92.7 on all files (0.6.0: 94.5 / 92.8). The 0.1-point precision drop comes
+- **0.7.1 against 0.6.0:** 94.5 / 92.7 on all files (0.6.0: 94.5 / 92.8). The 0.1-point precision drop comes
   from the new caption line before each chart (`Chart (column): …`), whose words are not in the PDF text.
   PowerPoint is 93.7 / 85.2 (0.6.0: 93.6 / 85.3). Reading diagrams changes the order of words, which this
   score does not measure.

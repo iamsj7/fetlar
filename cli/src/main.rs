@@ -155,7 +155,7 @@ struct Cli {
     )]
     diagrams: DiagramsArg,
 
-    /// Leave diagrams as scattered text, as before 0.7.0
+    /// Leave diagrams as scattered text, as before 0.7.1
     #[arg(long)]
     no_diagrams: bool,
 

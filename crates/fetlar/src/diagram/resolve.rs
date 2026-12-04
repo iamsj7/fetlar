@@ -1201,7 +1201,8 @@ mod tests {
         let t = std::time::Instant::now();
         let out = build(&shapes, &lines, page(), DiagramMode::All, false);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        assert!(ms < 50.0, "{ms} ms");
+        // A loose bound: it catches a quadratic blow-up (seconds), not a few ms on a slow build machine.
+        assert!(ms < 1000.0, "{ms} ms");
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].diagram.nodes.len(), 1000);
     }
@@ -1258,7 +1259,8 @@ mod tests {
         let t = std::time::Instant::now();
         let out = build(&shapes, &lines, page(), DiagramMode::All, false);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        assert!(ms < 80.0, "{ms} ms");
+        // A loose bound: it catches a quadratic blow-up (seconds), not a few ms on a slow build machine.
+        assert!(ms < 1000.0, "{ms} ms");
         assert_eq!(out.len(), 500);
         assert!(out.iter().any(|b| !b.diagram.lanes.is_empty()));
     }

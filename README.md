@@ -680,7 +680,7 @@ A hierarchy (org chart) is a nested `-` list. Charts say what they are in JSON (
 axis titles, invisible helper series), and a Gantt chart (a stacked horizontal bar chart with an invisible
 first series of dates) is read as tasks with start, end and duration in the file's own date format.
 
-Diagrams are on by default. `--no-diagrams` gives the text as before 0.7.0; `--diagrams=strict` keeps only
+Diagrams are on by default. `--no-diagrams` gives the text as before 0.7.1; `--diagrams=strict` keeps only
 links the file states or that touch; `--diagrams=all` also keeps links found by position when unsure. The MCP
 tool takes `diagrams` (`on`, `strict`, `all`, `off`).
 
@@ -719,7 +719,7 @@ Block types:
 
 ## Accuracy and speed
 
-Fetlar 0.7.0, measured on 2026-12-04, compared with Docling 2.154, MarkItDown 0.1.9 and pandoc 3.13, measured
+Fetlar 0.7.1, measured on 2026-12-04, compared with Docling 2.154, MarkItDown 0.1.9 and pandoc 3.13, measured
 on 2026-12-03 with the same files, method and machine.
 
 <picture>
@@ -775,7 +775,7 @@ was developed, so accuracy on it is no longer a blind result. Speed and memory a
 earlier published numbers (95.1% / 94.3% on 111 files) used Microsoft Office's own PDFs as the reference,
 and those PDFs no longer exist, so this run uses LibreOffice for every file and the two are not directly
 comparable. On the same LibreOffice reference, Fetlar went from 94.4% / 92.7% to 94.5% / 92.8% in 0.5.0, and
-0.6.0 and 0.7.0 score the same (0.7.0: precision 0.1 point lower, from the new chart caption lines), so none
+0.6.0 and 0.7.1 score the same (0.7.1: precision 0.1 point lower, from the new chart caption lines), so none
 shows an accuracy change. The score is agreement with the text of a PDF, not truth.
 
 ### Speed and memory
@@ -847,7 +847,7 @@ Large workbooks are read a sheet per thread on rayon's global thread pool (or th
 set `Options::parallel` to `false`, or build without the default `parallel` feature, to stay on the calling
 thread. The result is the same.
 
-`CellMark` (a cell's colours and comments, from `--marks`) stores its fill and font colour as `Rgb` and keeps its rare fields in `CellMore`, read through accessor methods; `Rgb`, `RgbHex` and `CellMore` are exported. This changed in 0.7.0 and is why the version moved from 0.6 to 0.7.
+`CellMark` (a cell's colours and comments, from `--marks`) stores its fill and font colour as `Rgb` and keeps its rare fields in `CellMore`, read through accessor methods; `Rgb`, `RgbHex` and `CellMore` are exported. This changed in 0.7.1 and is why the version moved from 0.6 to 0.7.
 
 ## Development
 
