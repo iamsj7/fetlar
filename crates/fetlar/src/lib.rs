@@ -95,7 +95,7 @@ pub struct Options {
     pub max_images: usize,
     /// Include PowerPoint speaker notes (as `note` blocks).
     pub notes: bool,
-    /// Include PowerPoint slide numbers (the slide-number placeholder, as a paragraph).
+    /// Include the PowerPoint slide numbers and dates a slide shows (on by default). Footers are always read.
     pub slide_numbers: bool,
     /// Include what the author hid: hidden slides, hidden sheets, rows and columns, and hidden text in
     /// Word. Deleted tracked changes and comments are left out either way.
@@ -127,7 +127,7 @@ impl Default for Options {
             images: false,
             max_images: 200,
             notes: true,
-            slide_numbers: false,
+            slide_numbers: true,
             hidden: false,
             deadline: None,
             parallel: true,

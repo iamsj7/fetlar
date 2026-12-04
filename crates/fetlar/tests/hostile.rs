@@ -599,15 +599,15 @@ fn with_opts(data: Vec<u8>, f: impl FnOnce(&mut Options)) -> String {
 }
 
 #[test]
-fn slide_numbers_are_an_option() {
+fn slide_numbers_are_on_by_default_and_can_be_left_out() {
     // A second shape: the slide-number placeholder.
     let body = r#"<a:p><a:r><a:t>Title words</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="n"/><p:cNvSpPr/><p:nvPr><p:ph type="sldNum" idx="12"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:fld id="{1}" type="slidenum"><a:t>417</a:t></a:fld></a:p>"#;
-    let plain = with_opts(deck(body, None), |_| {});
+    let plain = with_opts(deck(body, None), |o| o.slide_numbers = false);
     assert!(
         plain.contains("Title words") && !plain.contains("417"),
         "{plain}"
     );
-    let numbered = with_opts(deck(body, None), |o| o.slide_numbers = true);
+    let numbered = with_opts(deck(body, None), |_| {});
     assert!(numbered.contains("417"), "{numbered}");
 }
 
@@ -742,7 +742,7 @@ fn deck_with_master(hf: &str) -> Vec<u8> {
 #[test]
 fn slide_numbers_come_from_the_master_when_the_slide_has_none() {
     // Off: the master box's words once, but neither the number nor the raw field code ("‹#›").
-    let plain = with_opts(deck_with_master(""), |_| {});
+    let plain = with_opts(deck_with_master(""), |o| o.slide_numbers = false);
     assert!(
         plain.contains("Body words")
             && plain.contains("Ch.")
@@ -751,23 +751,19 @@ fn slide_numbers_come_from_the_master_when_the_slide_has_none() {
         "{plain}"
     );
     // On, no header/footer settings: only the master's text box shows a number (firstSlideNum = 7).
-    let boxed = with_opts(deck_with_master(""), |o| o.slide_numbers = true);
+    let boxed = with_opts(deck_with_master(""), |_| {});
     assert!(
         boxed.contains("Ch. 7") && boxed.matches('7').count() == 1,
         "{boxed}"
     );
     // Header/footer settings switch the placeholder on, too.
-    let both = with_opts(deck_with_master(r#"<p:hf hdr="0"/>"#), |o| {
-        o.slide_numbers = true
-    });
+    let both = with_opts(deck_with_master(r#"<p:hf hdr="0"/>"#), |_| {});
     assert!(
         both.contains("Ch. 7") && both.matches('7').count() == 2,
         "{both}"
     );
     // ...or off.
-    let off = with_opts(deck_with_master(r#"<p:hf sldNum="0"/>"#), |o| {
-        o.slide_numbers = true
-    });
+    let off = with_opts(deck_with_master(r#"<p:hf sldNum="0"/>"#), |_| {});
     assert!(off.matches('7').count() == 1, "{off}");
 }
 
