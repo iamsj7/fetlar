@@ -879,8 +879,8 @@ impl<'p> Pptx<'p> {
                             continue; // placeholders hold prompt text ("Click to edit..."), never shown as is
                         }
                         if has_number_field(sp) {
-                            // A slide number: shown per slide with --slide-numbers; otherwise the box's other
-                            // words once, without the field ("‹#›").
+                            // A slide number: shown per slide (`inherited_numbers`) unless slide numbers are
+                            // off; then the box's other words once, without the field ("‹#›").
                             if !self.slide_numbers {
                                 if let Some(t) =
                                     child(sp, P, "txBody").map(|tb| number_text(tb, None))

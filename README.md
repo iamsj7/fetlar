@@ -719,8 +719,8 @@ Block types:
 
 ## Accuracy and speed
 
-Accuracy: this version of Fetlar, measured on 2026-12-04. Speed and memory: Fetlar 0.7.1, measured on
-2026-12-04 (this version changes only PowerPoint page furniture). Compared with Docling (2.154 for speed,
+Accuracy: Fetlar 0.7.2, measured on 2026-12-04. Speed and memory: Fetlar 0.7.1, measured on 2026-12-04
+(0.7.2 changes only PowerPoint page furniture). Compared with Docling (2.154 for speed,
 2.156 for accuracy), MarkItDown 0.1.9 and pandoc 3.13 on the same files, method and machine.
 
 <picture>

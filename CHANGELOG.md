@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.2 (2026-12-04)
+
+PowerPoint reads the slide numbers, dates and footers a slide shows, and the benchmark scores PowerPoint against PowerPoint's own rendering.
 
 ### Reading
 - PowerPoint reads the page furniture a slide shows: its footer, date and slide number, and the slide numbers in text boxes on its layout or master. A slide-number field shows the slide's number, not the text the file stores. Slide numbers and dates are on by default; `--no-slide-numbers` (MCP `slide_numbers: false`, `Options::slide_numbers = false`) leaves them out, and footers are always read. `--slide-numbers` is no longer needed and is still accepted. This changes the default output of decks that show numbers, dates or footers.

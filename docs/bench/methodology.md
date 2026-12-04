@@ -1,6 +1,6 @@
-# Benchmark methodology: Fetlar 0.7.1 and the PowerPoint page-furniture change, run on 2026-12-04
+# Benchmark methodology: Fetlar 0.7.2 (accuracy) and 0.7.1 (speed), run on 2026-12-04
 
-Accuracy is for the version after 0.7.1 (PowerPoint reads the slide numbers, dates and footers a slide
+Accuracy is for Fetlar 0.7.2 (PowerPoint reads the slide numbers, dates and footers a slide
 shows), measured on 2026-12-04; its Word and Excel output is byte-identical to 0.7.1 (890 runs compared).
 Speed and memory are Fetlar 0.7.1's, measured on 2026-12-04. The other three tools were measured on 2026-12-03 with the same files, method
 and machine, and their numbers are carried over (their accuracy was re-scored on 2026-12-04 and did not change).
