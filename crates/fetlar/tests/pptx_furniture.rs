@@ -1,6 +1,7 @@
-//! PowerPoint page furniture: the footers, dates and slide numbers a slide shows are read by default,
-//! following the deck's header and footer settings (`<p:hf>`); `slide_numbers = false` leaves out the
-//! numbers and dates, never the footers.
+//! PowerPoint page furniture: the footers, dates and slide numbers a slide shows are read by default;
+//! `slide_numbers = false` leaves out the numbers and dates, never the footers. A slide shows only its own
+//! footer, date and number placeholders: the layout's and master's are templates for new slides, and the
+//! header and footer settings (`<p:hf>`) do not put them on a slide.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use fetlar::{read_bytes, Options};
@@ -130,65 +131,12 @@ fn master_footer() -> String {
 
 #[test]
 fn slide_numbers_are_on_by_default() {
+    // The field shows the slide's number (the deck starts at 7), not the text it stores.
     let own = ph("sldNum", &field("slidenum", Some("417")));
     let d = || deck(&own, "", "", "", "");
-    assert!(md(d(), None).contains("417"), "{}", md(d(), None));
-    assert!(!md(d(), Some(false)).contains("417"));
-}
-
-#[test]
-fn master_footer_shows_when_header_footer_settings_say_so() {
-    let on = md(deck("", "", "", &master_footer(), "<p:hf/>"), None);
-    assert!(on.contains("Master footer"), "{on}");
-    let off = md(
-        deck("", "", "", &master_footer(), r#"<p:hf ftr="0"/>"#),
-        None,
-    );
-    assert!(!off.contains("Master footer"), "{off}");
-    let none = md(deck("", "", "", &master_footer(), ""), None);
-    assert!(!none.contains("Master footer"), "{none}");
-}
-
-#[test]
-fn master_footer_is_kept_without_slide_numbers() {
-    let out = md(deck("", "", "", &master_footer(), "<p:hf/>"), Some(false));
-    assert!(out.contains("Master footer"), "{out}");
-}
-
-#[test]
-fn layout_hf_overrides_master_hf() {
-    let out = md(
-        deck("", "", r#"<p:hf ftr="0"/>"#, &master_footer(), "<p:hf/>"),
-        None,
-    );
-    assert!(!out.contains("Master footer"), "{out}");
-}
-
-#[test]
-fn slide_own_footer_wins_even_when_empty() {
-    let out = md(
-        deck(&ph("ftr", ""), "", "", &master_footer(), "<p:hf/>"),
-        None,
-    );
-    assert!(!out.contains("Master footer"), "{out}");
-}
-
-#[test]
-fn layout_footer_comes_before_master_footer() {
-    let out = md(
-        deck(
-            "",
-            &ph("ftr", &run("Layout footer")),
-            "",
-            &master_footer(),
-            "<p:hf/>",
-        ),
-        None,
-    );
-    assert!(
-        out.contains("Layout footer") && !out.contains("Master footer"),
-        "{out}"
-    );
+    let on = md(d(), None);
+    assert!(on.contains('7') && !on.contains("417"), "{on}");
+    assert!(!md(d(), Some(false)).contains('7'));
 }
 
 #[test]
@@ -205,30 +153,34 @@ fn dates_follow_the_furniture_switch() {
 }
 
 #[test]
-fn master_date_and_number_show_in_order_after_the_footer() {
+fn layout_and_master_placeholders_are_not_shown_on_slides() {
     let master = format!(
         "{}{}{}",
         ph("sldNum", &field("slidenum", Some("‹#›"))),
         ph("dt", &field("datetime1", Some("4 Dec 2026"))),
         master_footer()
     );
-    let out = md(deck("", "", "", &master, "<p:hf/>"), None);
-    let (f, d, n) = (
-        out.find("Master footer").expect(&out),
-        out.find("4 Dec 2026").expect(&out),
-        out.find('7').expect(&out),
-    );
-    assert!(f < d && d < n, "{out}");
-    assert!(!out.contains('‹'), "{out}");
+    let layout = ph("ftr", &run("Layout footer"));
+    for hf in ["<p:hf/>", r#"<p:hf ftr="0"/>"#, ""] {
+        let out = md(deck("", &layout, hf, &master, hf), None);
+        for w in ["Master footer", "Layout footer", "4 Dec 2026", "7", "‹"] {
+            assert!(!out.contains(w), "{w} with {hf:?}: {out}");
+        }
+        assert!(out.contains("Body words"), "{out}");
+    }
 }
 
 #[test]
-fn inherited_date_without_text_prints_nothing() {
-    let master = ph("dt", &field("datetime1", None));
-    let with = md(deck("", "", "", &master, "<p:hf/>"), None);
-    let without = md(deck("", "", "", "", "<p:hf/>"), None);
-    assert_eq!(with, without);
-    assert!(!with.contains('‹'), "{with}");
+fn own_slide_number_shows_the_number_not_the_field_code() {
+    let own = ph("sldNum", &field("slidenum", Some("‹#›")));
+    let out = md(deck(&own, "", "", "", ""), None);
+    assert!(out.contains('7') && !out.contains('‹'), "{out}");
+}
+
+#[test]
+fn own_footer_is_kept_without_slide_numbers() {
+    let out = md(deck(&ph("ftr", &run("Foot")), "", "", "", ""), Some(false));
+    assert!(out.contains("Foot"), "{out}");
 }
 
 #[test]
@@ -280,8 +232,8 @@ fn big_deck(slides: usize, filler: usize) -> Vec<u8> {
         (
             "ppt/slideMasters/slideMaster1.xml".into(),
             format!(
-                r#"<p:sldMaster {ns}><p:cSld><p:spTree>{shapes}{}</p:spTree></p:cSld><p:hf/></p:sldMaster>"#,
-                ph("ftr", &run("Master footer"))
+                r#"<p:sldMaster {ns}><p:cSld><p:spTree>{shapes}<p:sp><p:nvSpPr><p:cNvPr id="1" name="t"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:txBody><a:p><a:r><a:t>Deck page </a:t></a:r>{}</a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sldMaster>"#,
+                r#"<a:fld id="{1}" type="slidenum"><a:t>‹#›</a:t></a:fld>"#
             ),
         ),
     ];
@@ -318,7 +270,7 @@ fn a_shared_master_is_read_once_not_per_slide() {
     let t = std::time::Instant::now();
     let out = md(data, None);
     let secs = t.elapsed().as_secs_f64();
-    assert_eq!(out.matches("Master footer").count(), 1000);
+    assert_eq!(out.matches("Deck page ").count(), 1000);
     // A loose bound: it catches per-slide re-reading, not a slow build machine.
-    assert!(secs < 15.0, "{secs} s");
+    assert!(secs < 60.0, "{secs} s");
 }

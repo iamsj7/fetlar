@@ -604,11 +604,15 @@ fn slide_numbers_are_on_by_default_and_can_be_left_out() {
     let body = r#"<a:p><a:r><a:t>Title words</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="n"/><p:cNvSpPr/><p:nvPr><p:ph type="sldNum" idx="12"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:fld id="{1}" type="slidenum"><a:t>417</a:t></a:fld></a:p>"#;
     let plain = with_opts(deck(body, None), |o| o.slide_numbers = false);
     assert!(
-        plain.contains("Title words") && !plain.contains("417"),
+        plain.contains("Title words") && !plain.contains("417") && !plain.contains('1'),
         "{plain}"
     );
+    // The field shows the slide's number (1), not the text it stores.
     let numbered = with_opts(deck(body, None), |_| {});
-    assert!(numbered.contains("417"), "{numbered}");
+    assert!(
+        numbered.contains('1') && !numbered.contains("417"),
+        "{numbered}"
+    );
 }
 
 #[test]
@@ -756,10 +760,10 @@ fn slide_numbers_come_from_the_master_when_the_slide_has_none() {
         boxed.contains("Ch. 7") && boxed.matches('7').count() == 1,
         "{boxed}"
     );
-    // Header/footer settings switch the placeholder on, too.
+    // Header/footer settings do not put the master's placeholder on a slide that has none.
     let both = with_opts(deck_with_master(r#"<p:hf hdr="0"/>"#), |_| {});
     assert!(
-        both.contains("Ch. 7") && both.matches('7').count() == 2,
+        both.contains("Ch. 7") && both.matches('7').count() == 1,
         "{both}"
     );
     // ...or off.

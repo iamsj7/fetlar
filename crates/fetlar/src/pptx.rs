@@ -70,9 +70,6 @@ struct Item {
 /// A layout's or master's placeholders: type, index and position, shared between slides.
 type Placeholders = Rc<Vec<(String, Option<String>, (i64, i64))>>;
 
-/// The placeholder types that are page furniture, in the order a slide shows them.
-const FURNITURE: [&str; 3] = ["ftr", "dt", "sldNum"];
-
 /// A text body's words with its slide-number fields left open: paragraphs of segments.
 type Template = Vec<Vec<Piece>>;
 
@@ -88,8 +85,6 @@ struct Furniture {
     boxes: Vec<(bool, Template)>,
     /// The layout (the first part read) hides the master's shapes.
     first_hides_master: bool,
-    /// The `FURNITURE` placeholders the header and footer settings switch on.
-    placeholders: [Option<Template>; 3],
 }
 
 pub struct Pptx<'p> {
@@ -98,6 +93,8 @@ pub struct Pptx<'p> {
     images: &'p mut Images,
     ph_cache: HashMap<String, Placeholders>,
     furniture_cache: HashMap<(Option<String>, Option<String>), Rc<Furniture>>,
+    /// The number of the slide being read, for its slide-number fields.
+    number: i64,
     static_seen: HashSet<String>,
     notes: bool,
     slide_numbers: bool,
@@ -128,6 +125,7 @@ impl<'p> Pptx<'p> {
             images,
             ph_cache: HashMap::new(),
             furniture_cache: HashMap::new(),
+            number: 1,
             static_seen: HashSet::new(),
             notes: opts.notes,
             slide_numbers: opts.slide_numbers,
@@ -541,6 +539,14 @@ impl<'p> Pptx<'p> {
                 let is_txbox = path(sh, &[(P, "nvSpPr"), (P, "cNvSpPr")])
                     .is_some_and(|c| c.attribute("txBox") == Some("1"));
                 match child(sh, P, "txBody") {
+                    // A slide-number placeholder shows the slide's number, whatever its field stores.
+                    Some(tb) if ph_type.as_deref() == Some("sldNum") => {
+                        vec![Block::text(
+                            Kind::Paragraph,
+                            number_text(tb, Some(self.number)),
+                            None,
+                        )]
+                    }
                     Some(tb) => self.paras(tb, rels, ph_type.as_deref(), is_txbox),
                     None => Vec::new(),
                 }
@@ -662,38 +668,16 @@ impl<'p> Pptx<'p> {
                 }
             }
         }
-        if let Some(hf) = roots.iter().find_map(|r| child(*r, P, "hf")) {
-            for (i, kind) in FURNITURE.iter().enumerate() {
-                if matches!(hf.attribute(*kind), Some("0" | "false")) {
-                    continue;
-                }
-                let shape = roots.iter().find_map(|r| {
-                    boxes(*r).find(|&sp| {
-                        path(sp, &[(P, "nvSpPr"), (P, "nvPr"), (P, "ph")])
-                            .is_some_and(|ph| ph.attribute("type") == Some(*kind))
-                    })
-                });
-                if let (Some(slot), Some(tb)) = (
-                    f.placeholders.get_mut(i),
-                    shape.and_then(|sp| child(sp, P, "txBody")),
-                ) {
-                    *slot = Some(template(tb));
-                }
-            }
-        }
         let f = Rc::new(f);
         self.furniture_cache.insert(key, f.clone());
         Ok(f)
     }
 
-    /// The page furniture a slide shows from its layout and master, in this order:
-    /// - with `slide_numbers`, text boxes on the layout or master that hold a number field (shown on
-    ///   every slide);
-    /// - the layout's or master's footer (`ftr`) placeholder, and with `slide_numbers` its date (`dt`)
-    ///   and slide-number (`sldNum`) placeholders, each only when the header and footer settings
-    ///   (`<p:hf>`, the layout's before the master's) switch it on and the slide has no placeholder of
-    ///   that type of its own.
-    fn inherited_furniture(
+    /// The slide numbers a slide shows from text boxes on its layout or master that hold a number field
+    /// (they show on every slide). The layout's and master's footer, date and slide-number placeholders
+    /// are templates for new slides, not shown on a slide that has none of its own, whatever the header
+    /// and footer settings (`<p:hf>`) say.
+    fn inherited_numbers(
         &mut self,
         sld: Node,
         layout: Option<&str>,
@@ -702,25 +686,9 @@ impl<'p> Pptx<'p> {
     ) -> Result<Vec<Block>> {
         let f = self.furniture(layout, master)?;
         let mut out = Vec::new();
-        if self.slide_numbers {
-            for (from_master, t) in &f.boxes {
-                // The master's shapes are hidden on slides or layouts that say so.
-                if *from_master && (hides_master(sld) || f.first_hides_master) {
-                    continue;
-                }
-                out.push(Block::text(Kind::Paragraph, render(t, Some(number)), None));
-            }
-        }
-        for (kind, t) in FURNITURE.iter().zip(f.placeholders.iter()) {
-            let Some(t) = t else { continue };
-            if *kind != "ftr" && !self.slide_numbers {
-                continue;
-            }
-            if iter(sld, P, "ph").any(|ph| ph.attribute("type") == Some(*kind)) {
-                continue;
-            }
-            // A footer or date with no words of its own prints nothing; a slide number always prints.
-            if *kind != "sldNum" && render(t, None).is_empty() {
+        for (from_master, t) in &f.boxes {
+            // The master's shapes are hidden on slides or layouts that say so.
+            if *from_master && (hides_master(sld) || f.first_hides_master) {
                 continue;
             }
             out.push(Block::text(Kind::Paragraph, render(t, Some(number)), None));
@@ -763,6 +731,7 @@ impl<'p> Pptx<'p> {
         }
         let mut pages = Vec::new();
         for (n, part) in slides.iter().enumerate() {
+            self.number = first_number.saturating_add(n as i64);
             self.pkg.check_time()?;
             if !self.pkg.has(part) {
                 continue;
@@ -929,13 +898,15 @@ impl<'p> Pptx<'p> {
                     }
                 }
             }
-            let number = first_number.saturating_add(n as i64);
-            blocks.extend(self.inherited_furniture(
-                sld.root_element(),
-                layout.as_deref(),
-                master.as_deref(),
-                number,
-            )?);
+            if self.slide_numbers {
+                let number = self.number;
+                blocks.extend(self.inherited_numbers(
+                    sld.root_element(),
+                    layout.as_deref(),
+                    master.as_deref(),
+                    number,
+                )?);
+            }
             let notes_part = if self.notes {
                 self.pkg.rel_of_type(part, "notesSlide")?
             } else {

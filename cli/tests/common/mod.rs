@@ -208,7 +208,7 @@ pub fn invoice_pptx() -> Vec<u8> {
 }
 
 /// A one-slide deck whose slide shows a footer ("Deck footer"), a date ("12/03/2011") and a slide
-/// number ("417") in its own placeholders.
+/// number (the deck starts at 417) in its own placeholders.
 #[allow(dead_code)]
 pub fn numbered_pptx() -> Vec<u8> {
     use std::io::Write;
@@ -229,7 +229,7 @@ pub fn numbered_pptx() -> Vec<u8> {
         ),
         ph(
             "sldNum",
-            r#"<a:p><a:fld id="{2}" type="slidenum"><a:t>417</a:t></a:fld></a:p>"#
+            r#"<a:p><a:fld id="{2}" type="slidenum"><a:t>‹#›</a:t></a:fld></a:p>"#
         ),
     );
     let rel = |id: &str, typ: &str, target: &str| {
@@ -245,7 +245,7 @@ pub fn numbered_pptx() -> Vec<u8> {
         (
             "ppt/presentation.xml",
             format!(
-                r#"<p:presentation xmlns:p="{P}" xmlns:r="{R}"><p:sldIdLst><p:sldId id="256" r:id="r1"/></p:sldIdLst></p:presentation>"#
+                r#"<p:presentation xmlns:p="{P}" xmlns:r="{R}" firstSlideNum="417"><p:sldIdLst><p:sldId id="256" r:id="r1"/></p:sldIdLst></p:presentation>"#
             ),
         ),
         (
