@@ -57,14 +57,20 @@ fn deck(
 ) -> Vec<u8> {
     let ns = format!(r#"xmlns:p="{P}" xmlns:a="{A}""#);
     let parts: Vec<(&str, String)> = vec![
-        ("_rels/.rels", rels(&[("r1", "officeDocument", "ppt/presentation.xml")])),
+        (
+            "_rels/.rels",
+            rels(&[("r1", "officeDocument", "ppt/presentation.xml")]),
+        ),
         (
             "ppt/presentation.xml",
             format!(
                 r#"<p:presentation xmlns:p="{P}" xmlns:r="{R}" firstSlideNum="7"><p:sldIdLst><p:sldId id="256" r:id="r1"/></p:sldIdLst></p:presentation>"#
             ),
         ),
-        ("ppt/_rels/presentation.xml.rels", rels(&[("r1", "slide", "slides/slide1.xml")])),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            rels(&[("r1", "slide", "slides/slide1.xml")]),
+        ),
         (
             "ppt/slides/slide1.xml",
             format!(
@@ -113,7 +119,9 @@ fn md(data: Vec<u8>, slide_numbers: Option<bool>) -> String {
     if let Some(s) = slide_numbers {
         o.slide_numbers = s;
     }
-    read_bytes(data, &o).unwrap().to_markdown(&Default::default())
+    read_bytes(data, &o)
+        .unwrap()
+        .to_markdown(&Default::default())
 }
 
 fn master_footer() -> String {
@@ -132,7 +140,10 @@ fn slide_numbers_are_on_by_default() {
 fn master_footer_shows_when_header_footer_settings_say_so() {
     let on = md(deck("", "", "", &master_footer(), "<p:hf/>"), None);
     assert!(on.contains("Master footer"), "{on}");
-    let off = md(deck("", "", "", &master_footer(), r#"<p:hf ftr="0"/>"#), None);
+    let off = md(
+        deck("", "", "", &master_footer(), r#"<p:hf ftr="0"/>"#),
+        None,
+    );
     assert!(!off.contains("Master footer"), "{off}");
     let none = md(deck("", "", "", &master_footer(), ""), None);
     assert!(!none.contains("Master footer"), "{none}");
@@ -155,14 +166,23 @@ fn layout_hf_overrides_master_hf() {
 
 #[test]
 fn slide_own_footer_wins_even_when_empty() {
-    let out = md(deck(&ph("ftr", ""), "", "", &master_footer(), "<p:hf/>"), None);
+    let out = md(
+        deck(&ph("ftr", ""), "", "", &master_footer(), "<p:hf/>"),
+        None,
+    );
     assert!(!out.contains("Master footer"), "{out}");
 }
 
 #[test]
 fn layout_footer_comes_before_master_footer() {
     let out = md(
-        deck("", &ph("ftr", &run("Layout footer")), "", &master_footer(), "<p:hf/>"),
+        deck(
+            "",
+            &ph("ftr", &run("Layout footer")),
+            "",
+            &master_footer(),
+            "<p:hf/>",
+        ),
         None,
     );
     assert!(
@@ -217,4 +237,88 @@ fn hf_without_placeholders_is_harmless() {
     let without = md(deck("", "", "", "", ""), None);
     assert_eq!(with, without);
     assert!(with.contains("Body words"), "{with}");
+}
+
+/// `slides` slides sharing one layout and a master that holds `filler` extra shapes.
+fn big_deck(slides: usize, filler: usize) -> Vec<u8> {
+    let ns = format!(r#"xmlns:p="{P}" xmlns:a="{A}""#);
+    let ids: String = (1..=slides)
+        .map(|i| format!(r#"<p:sldId id="{}" r:id="r{i}"/>"#, 255 + i))
+        .collect();
+    let pres_rels: Vec<(String, String)> = (1..=slides)
+        .map(|i| (format!("r{i}"), format!("slides/slide{i}.xml")))
+        .collect();
+    let pres_rels = rels(
+        &pres_rels
+            .iter()
+            .map(|(id, t)| (id.as_str(), "slide", t.as_str()))
+            .collect::<Vec<_>>(),
+    );
+    let shapes: String = (0..filler)
+        .map(|i| format!(r#"<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="s"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr></p:sp>"#))
+        .collect();
+    let mut parts: Vec<(String, String)> = vec![
+        (
+            "_rels/.rels".into(),
+            rels(&[("r1", "officeDocument", "ppt/presentation.xml")]),
+        ),
+        (
+            "ppt/presentation.xml".into(),
+            format!(
+                r#"<p:presentation xmlns:p="{P}" xmlns:r="{R}"><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>"#
+            ),
+        ),
+        ("ppt/_rels/presentation.xml.rels".into(), pres_rels),
+        (
+            "ppt/slideLayouts/slideLayout1.xml".into(),
+            format!(r#"<p:sldLayout {ns}><p:cSld><p:spTree/></p:cSld></p:sldLayout>"#),
+        ),
+        (
+            "ppt/slideLayouts/_rels/slideLayout1.xml.rels".into(),
+            rels(&[("m1", "slideMaster", "../slideMasters/slideMaster1.xml")]),
+        ),
+        (
+            "ppt/slideMasters/slideMaster1.xml".into(),
+            format!(
+                r#"<p:sldMaster {ns}><p:cSld><p:spTree>{shapes}{}</p:spTree></p:cSld><p:hf/></p:sldMaster>"#,
+                ph("ftr", &run("Master footer"))
+            ),
+        ),
+    ];
+    for i in 1..=slides {
+        parts.push((
+            format!("ppt/slides/slide{i}.xml"),
+            format!(r#"<p:sld {ns}><p:cSld><p:spTree/></p:cSld></p:sld>"#),
+        ));
+        parts.push((
+            format!("ppt/slides/_rels/slide{i}.xml.rels"),
+            rels(&[("l1", "slideLayout", "../slideLayouts/slideLayout1.xml")]),
+        ));
+    }
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let o = SimpleFileOptions::default();
+        z.start_file("[Content_Types].xml", o).unwrap();
+        z.write_all(br#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#)
+            .unwrap();
+        for (name, body) in &parts {
+            z.start_file(name.as_str(), o).unwrap();
+            z.write_all(body.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+#[test]
+fn a_shared_master_is_read_once_not_per_slide() {
+    // 1000 slides (the limit) over one ~2.6 MB master: reading the master per slide costs minutes, once costs little.
+    let data = big_deck(1000, 20_000);
+    let t = std::time::Instant::now();
+    let out = md(data, None);
+    let secs = t.elapsed().as_secs_f64();
+    assert_eq!(out.matches("Master footer").count(), 1000);
+    // A loose bound: it catches per-slide re-reading, not a slow build machine.
+    assert!(secs < 15.0, "{secs} s");
 }
